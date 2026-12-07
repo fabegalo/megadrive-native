@@ -13,8 +13,8 @@ for image in sorted((pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else out).glob
     table=[]
     for pc in range(8192):
         off=0;prefix='hl';checks=[];fetches=[]
-        while off<16 and pc+off<len(b):
-            op=b[pc+off];checks.append((off,op));fetches.append('a.ir.byte.lo.bit(0,6)++;(void)a.opcode();');off+=1
+        while off<16:
+            op=b[(pc+off)&8191];checks.append((off,op));fetches.append('a.ir.byte.lo.bit(0,6)++;(void)a.opcode();');off+=1
             if op in (0xdd,0xfd):prefix='ix' if op==0xdd else 'iy';continue
             break
         else:table.append('nullptr');continue
@@ -22,13 +22,11 @@ for image in sorted((pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else out).glob
         if op in (0xcb,0xed):
             if op==0xcb and prefix!='hl':
                 group='CBd'
-                if pc+off+1>=len(b):table.append('nullptr');continue
-                off+=1;sub=b[pc+off];checks.append((off,sub))
+                off+=1;sub=b[(pc+off)&8191];checks.append((off,sub))
                 extra='a.wz.word=HL+(i8)a.operand();n16 addr=a.wz.word;if(a.operand()!='+str(sub)+')mdn::missing("z80",pc);a.wait(2);'
             else:
                 group='CB' if op==0xcb else 'ED'
-                if pc+off>=len(b):table.append('nullptr');continue
-                sub=b[pc+off];checks.append((off,sub));fetches.append('a.ir.byte.lo.bit(0,6)++;(void)a.opcode();')
+                sub=b[(pc+off)&8191];checks.append((off,sub));fetches.append('a.ir.byte.lo.bit(0,6)++;(void)a.opcode();')
             op=sub
         ins,args=groups.get(group,{}).get(op,('NOP','') if group=='ED' else ('',''))
         if not ins:table.append('nullptr');continue
@@ -39,7 +37,7 @@ for image in sorted((pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else out).glob
 cpp=['// Local translations of user RAM. Do not distribute.','#include <md/md.hpp>','#include "aot.hpp"','#include "z80-native.inc"','using namespace ares;using namespace ares::MegaDrive;using Prefix=ares::Z80::Prefix;']
 for (checks,prefix,ins,args,extra),ident in functions.items():
     cpp.append('static bool z'+str(ident)+'(){auto& a=apu;unsigned pc=a.PC;')
-    cpp.append('if('+ '||'.join('pc+'+str(off)+'>=8192||a.ram[pc+'+str(off)+']!='+str(v) for off,v in checks)+')return false;')
+    cpp.append('if('+ '||'.join('pc+'+str(off)+'>=0x4000||a.ram[(pc+'+str(off)+')&8191]!='+str(v) for off,v in checks)+')return false;')
     cpp.append('auto &af=a.af;auto &bc=a.bc;auto &de=a.de;auto &hl=a.hl;auto &ix=a.ix;auto &iy=a.iy;auto &ir=a.ir;auto &wz=a.wz;auto &af_=a.af_;auto &bc_=a.bc_;auto &de_=a.de_;auto &hl_=a.hl_;auto &prefix=a.prefix;auto &SP=a.SP;n8 _;')
     cpp.append('a.EI=0;a.P=0;prefix=Z80::Prefix::'+prefix+';')
     # Account for M1 fetches exactly as upstream, but never decode a runtime opcode.
@@ -47,8 +45,8 @@ for (checks,prefix,ins,args,extra),ident in functions.items():
     cpp.append(''.join('a.ir.byte.lo.bit(0,6)++;if(a.opcode()!='+str(v)+')mdn::missing("z80",pc);' for off,v in checks[:count]))
     cpp.append(extra+'a.instruction'+ins+'('+args+');prefix=Z80::Prefix::hl;++mdn::z80_retired;return true;}')
 for i,table in enumerate(tables):cpp.append('static bool(*const t'+str(i)+'[])()={'+','.join(table)+'};')
-cpp.append('void mdn::step_z80(){if(apu.HALT){apu.wait(1);return;}unsigned pc=apu.PC;if(pc<8192){')
-for i in range(len(tables)):cpp.append('if(t'+str(i)+'[pc]&&t'+str(i)+'[pc]())return;')
+cpp.append('void mdn::step_z80(){if(apu.HALT){apu.wait(1);return;}unsigned pc=apu.PC;if(pc<0x4000){unsigned slot=pc&8191;')
+for i in range(len(tables)):cpp.append('if(t'+str(i)+'[slot]&&t'+str(i)+'[slot]())return;')
 cpp.append('}mdn::missing("z80",pc);}')
 (out/'z80.cpp').write_text('\n'.join(cpp))
 print('Z80:',len(tables),'prepared RAM images,',len(functions),'native instruction shapes')

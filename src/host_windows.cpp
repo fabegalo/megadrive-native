@@ -138,6 +138,8 @@ bool Host::button(const std::string &name) {
     key = VK_RETURN;
     mask = XINPUT_GAMEPAD_START;
   }
+  if (name == "Reset")
+    key = VK_F1;
   XINPUT_STATE pad{};
   return (GetForegroundWindow() == state->window && key &&
           (state->keys[key] || state->frame < state->pulseUntil[key])) ||
@@ -232,3 +234,12 @@ void Host::audio(short l, short r) {
 }
 } // namespace mdn
 #endif
+
+void mdn::replaceFile(const std::filesystem::path &from, const std::filesystem::path &to) {
+#ifdef _WIN32
+  if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    throw std::runtime_error("Backup RAM atomic replacement failed");
+#else
+  std::filesystem::rename(from, to);
+#endif
+}

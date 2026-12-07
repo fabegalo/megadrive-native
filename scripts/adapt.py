@@ -24,11 +24,16 @@ s=read('ares/component/processor/z80/z80.cpp').replace('#include "instruction.cp
 s=s.replace('instruction(WZ);','if(WZ != 0xff) mdn::missing("z80-im0-vector", PC); instructionRST_o(7);')
 s='#include "aot.hpp"\n'+includes(s,'ares/component/processor/z80')
 put('z80-native.inc',s,'ares/component/processor/z80/z80.cpp')
-for cpu,hook in [('cpu','step_m68k'),('apu','step_z80')]:
+for cpu,hook in [('cpu','step_m68k'),('apu','step_z80'),('mcd','step_sub68k')]:
     original=f'ares/md/{cpu}/{cpu}.cpp'
     s=read(original)
     if s.count('  instruction();')!=1: raise SystemExit('unexpected CPU hook')
     s=s.replace('  instruction();',f'  mdn::{hook}();')
+    if cpu=='mcd':
+        # Backup RAM belongs to the machine, including sessions with an empty tray.
+        block='  if(auto fp = system.pak->read("backup.ram")) {\n    bram.load(fp);\n  }\n'
+        if s.count(block)!=1: raise SystemExit('unexpected backup RAM load')
+        s=s.replace(block,'').replace('  bram.allocate   (  8_KiB >> 0);','  bram.allocate   (  8_KiB >> 0);\n'+block)
     put(cpu+'.cpp','#include "aot.hpp"\n'+includes(s,f'ares/md/{cpu}'),original)
 # Decoder tables exist in the offline compiler only; they are not linked into sessions.
 s=read('ares/component/processor/m68000/instruction.cpp')

@@ -1,9 +1,11 @@
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 namespace mdn {
+void replaceFile(const std::filesystem::path &from, const std::filesystem::path &to);
 struct Host {
   Host(bool headless);
   ~Host();
