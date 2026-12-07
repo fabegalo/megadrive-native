@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/megadrive-native-banner.svg" alt="megadrive-native — 16-bit code, native future" width="100%" />
+<img src="docs/assets/megadrive-native-banner.webp" alt="megadrive-native — 16-bit code, native future" width="100%" />
 
 # megadrive-native
 
