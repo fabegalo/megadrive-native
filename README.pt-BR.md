@@ -15,13 +15,13 @@
 </div>
 
 > [!IMPORTANT]
-> **Projeto experimental de pesquisa.** Golden Axe já foi executado pelo pipeline AOT nativo no Windows x64, com gráficos, áudio e teclado observados. Isso **não certifica compatibilidade geral, precisão integral nem todos os jogos**. Mega-CD e 32X são objetivos futuros. Nenhuma ROM, BIOS ou firmware é distribuído.
+> **Projeto experimental de pesquisa.** Golden Axe, a BIOS original Sega CD USA 1.10 e a primeira fase do Sonic CD USA já rodaram pelo pipeline AOT nativo no Windows x64. Isso **não certifica compatibilidade geral, precisão integral nem campanhas completas**. Outros jogos de CD e 32X continuam pendentes. Nenhuma ROM, BIOS ou firmware é distribuído.
 
 ## O que é?
 
 O **megadrive-native** executa código original de cartuchos **Sega Mega Drive / Genesis** em PCs, utilizando **recompilação estática antecipada (AOT)** dos processadores Motorola 68000 e Z80 para código nativo.
 
-Um runtime compartilhado mantém memória, barramentos, temporização, DMA, interrupções, VDP, áudio FM/PSG e controles. Não é um port individual para cada jogo. O Mega Drive tradicional **não tem dashboard**: inicia o cartucho. No futuro, o Mega-CD deverá executar sua **BIOS e interface originais**, sem telas inventadas.
+Um runtime compartilhado mantém memória, barramentos, temporização, DMA, interrupções, VDP, áudio FM/PSG e controles. Não é um port individual para cada jogo. O Mega Drive tradicional **não tem dashboard**: inicia o cartucho. O Mega-CD executa sua **BIOS e interface originais**, sem telas inventadas.
 
 O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/fabegalo/x360-native), [ps2-native](https://github.com/fabegalo/ps2-native), [ps3-native](https://github.com/fabegalo/ps3-native) e [xone-native](https://github.com/fabegalo/xone-native), com hardware e implementação específicos do Mega Drive.
 
@@ -29,12 +29,12 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 
 | Área | Implementação e evidência | Ainda não validado |
 | --- | --- | --- |
-| **Perfil** | Mega Drive base NTSC-U, sem TMSS | PAL, TMSS, modelos e revisões diferentes |
-| **CPU** | Código 68000 e Z80 preparado offline, operações nativas e variantes de RAM verificadas | Todos os cartuchos, código automodificável e bancos dinâmicos genéricos |
-| **Vídeo/áudio** | VDP em software, FM/PSG e saída no host usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
+| **Perfil** | Mega Drive base e Mega-CD NTSC-U, sem TMSS; BIOS USA 1.10 validada | PAL, TMSS, modelos e revisões diferentes |
+| **CPU** | 68000 principal, segundo 68000 e Z80 preparados offline; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
+| **Vídeo/áudio** | VDP em software, FM/PSG, PCM e CD-DA usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
 | **Entrada** | Teclado e adaptador Windows XInput | Controle físico e outras plataformas |
-| **Conteúdo** | Importação de ROM somente leitura, SHA-256 e cache AOT | Saves SRAM/EEPROM |
-| **Expansões** | Arquitetura prevista | Mega-CD, 32X, CD+32X, SVP e arcade |
+| **Conteúdo** | ROM/BIOS somente leitura, CUE/BINARY, SHA-256, cache AOT e RAM de backup Mega-CD persistente | Saves SRAM/EEPROM dos cartuchos |
+| **Expansões** | BIOS/CD Player/memória originais; Sonic CD USA até Palmtree Panic | Campanha completa, outros CDs, 32X, CD+32X, SVP e arcade |
 
 ### Execução verificada
 
@@ -50,6 +50,32 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 SHA-256 da ROM usada: `e9f5340ecf8151253eb6fcda136c4d4d8940e373340ce2eeb2bf24f9f6c1004d`.
 
 As medições correspondem **somente** à ROM, revisão e ambiente descritos. Não comprovam campanha completa, jogabilidade certificada, controles físicos ou fidelidade perfeita.
+
+**BIOS original Sega CD USA 1.10:** 900 frames de inicialização sem falta de tradução,
+com 9.275.901 instruções nativas do 68000 principal, 9.423.962 do segundo 68000 e
+4.942.337 do Z80. A animação original, a música PCM, o CD Player e o gerenciador de
+memória foram observados. A própria BIOS formatou 8 KiB de memória; outro processo
+recarregou os mesmos bytes e mostrou 125 blocos livres. O CD Player reconheceu as
+35 faixas do Sonic CD USA e produziu áudio CD-DA. Isso não certifica a execução do jogo.
+
+SHA-256 da BIOS: `807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a`.
+
+**Sonic CD USA** iniciou pela mesma BIOS e pelo carregador CDD/CDC original,
+exibiu título, abertura em vídeo e Palmtree Panic. A regressão da primeira fase
+completou 3.600 quadros, com 35.436.101 instruções nativas do 68000 principal,
+59.115.582 do segundo 68000 e 18.302.389 do Z80, sem falta de tradução. Movimento
+e salto reproduzíveis mudaram vídeo e áudio; o mantenedor confirmou música audível
+e controles na janela. Não há desvios por título, patches de entrada ou menus substitutos.
+
+Identidade do disco, derivada do CUE e das faixas:
+`cdf90242605bf60b3e25f530295980e4e7bb97d33f9c35b54e98704b6a57094e`.
+A campanha não está certificada. Novos programas em Word RAM e RAM principal
+apareceram ao avançar e foram preparados offline; outras fases/épocas podem exigir
+mais preparação, sempre sem fallback interpretado. A sessão seguinte completou
+7.399 quadros em 124,7 segundos sem nova falta AOT: 80.354.953 instruções nativas
+do 68000 principal, 130.565.086 do segundo 68000 e 39.012.818 do Z80. Encerrou
+normalmente pelo fechamento da janela, e o mantenedor confirmou que rodou sem
+novos problemas.
 
 ## Como funciona
 
@@ -72,7 +98,7 @@ Uma sessão de máquina
 Jogo original executado no PC
 ```
 
-Para essas duas CPUs, **não há fallback interpretado ou JIT**: endereços ou variantes não preparados causam uma parada explícita. Quando o runtime identifica código novo em RAM, ele pode registrar uma imagem local para **preparação offline posterior**; isso não garante que qualquer jogo será compatível.
+Para os dois 68000 e o Z80, **não há fallback interpretado ou JIT**: endereços ou variantes não preparados causam uma parada explícita. Quando o runtime identifica código novo em RAM, ele pode registrar uma imagem local para **preparação offline posterior**; isso não garante que qualquer jogo será compatível.
 
 ## Compilação e uso
 
@@ -82,14 +108,14 @@ Para essas duas CPUs, **não há fallback interpretado ou JIT**: endereços ou v
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-cmake --build build --target mdn-codegen --parallel 4
+cmake --build build --target mdn-codegen mdn-code-memory-tests --parallel 4
 ctest --test-dir build --output-on-failure
 
 python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
 python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
 ```
 
-Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador inicial aceita imagens pares de **512 bytes a 4 MiB**, com cabeçalho SEGA; arquivos SMD, compactados e sistemas de expansão ainda não têm suporte de execução nessa interface.
+Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador de cartuchos aceita imagens pares de **512 bytes a 4 MiB**, com cabeçalho SEGA; SMD, compactados e 32X ainda não têm suporte de execução nessa interface. Mega-CD usa um perfil próprio.
 
 ### Organização dos arquivos locais
 
@@ -97,14 +123,60 @@ Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`
 | --- | --- | --- |
 | `content/roms/mega-drive/` | Cartuchos Mega Drive / Genesis | Inicial |
 | `content/roms/32x/` | Cartuchos 32X | Futuro |
-| `content/discs/mega-cd/<nome do disco>/` | CUE e faixas de CD correspondentes | Futuro |
-| `content/bios/mega-cd/` | BIOS original própria, por região/modelo | Futuro |
+| `content/discs/mega-cd/<nome do disco>/` | CUE e faixas BINARY correspondentes | CD Player/CD-DA experimental; jogos pendentes |
+| `content/bios/mega-cd/` | BIOS original própria, por região/modelo | USA 1.10 validada |
 
 As pastas podem ser criadas após o clone; os originais não são modificados. Resultados compilados e diagnósticos ficam em `.local/` e outras pastas locais ignoradas.
 
-Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela ou pressione **Escape**. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
+Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
 
-Um `AOT_MISS` retorna código **3**. A imagem de RAM pode ser encontrada em `.local/discovery/<SHA-256 da ROM>/` para preparação offline e nova execução. `last-frame.ppm`, `last-audio.wav` (até 10 s de PCM estéreo a 48 kHz) e `session-result.json` são diagnósticos **locais**, não distribuídos.
+Um `AOT_MISS` retorna código **3**. A imagem de RAM pode ser encontrada em `.local/discovery/<SHA-256 da ROM ou BIOS>/` para preparação offline e nova execução. `last-frame.ppm`, `last-audio.wav` (até 10 s de PCM estéreo a 48 kHz) e `session-result.json` são diagnósticos **locais**, não distribuídos.
+
+### BIOS original do Mega-CD
+
+```powershell
+python scripts/megadrive.py play "content/bios/mega-cd/usa/sua-bios.bin" --profile mega-cd-ntsc-u
+python scripts/megadrive.py play "content/bios/mega-cd/usa/sua-bios.bin" --profile mega-cd-ntsc-u --disc "content/discs/mega-cd/seu-disco/seu-disco.cue"
+```
+
+O perfil aceita BIOS bruta big-endian de 128 KiB NTSC-U; rejeita bytes invertidos e
+regiões incompatíveis. A qualificação atual é da versão USA 1.10. **Z/X/C** abre o
+CD Player; **Enter** também funciona sem disco. Selecione **OPTION** para memória.
+**F1** aciona Reset. A memória interna fica em `.local/state/mega-cd-ntsc-u/backup.ram`,
+separada do cache AOT. Começa apagada; a própria BIOS faz a formatação. Saves com
+tamanho incorreto são preservados e recusados; a gravação usa substituição atômica.
+Use uma sessão por diretório de estado; `--state-dir` permite armazenamento isolado.
+
+```powershell
+python tests/megacd_smoke.py build/mdn-machine.exe "content/bios/mega-cd/usa/sua-bios.bin"
+python tests/megacd_smoke.py build/mdn-machine.exe "content/bios/mega-cd/usa/sua-bios.bin" --disc "content/discs/mega-cd/Sonic CD (USA)/Sonic CD (USA).cue"
+```
+
+O teste usa armazenamento temporário, compara os frames originais observados e
+verifica reinicialização, formatação, persistência e entradas inválidas. Eventos de
+controle reproduzíveis passam pelos mesmos dispositivos originais. Não há um menu
+substituto. Jogos de CD, todas as funções do transporte, CD+G e fidelidade física
+continuam sem certificação; o modelo CDD do provedor tem aproximações documentadas.
+
+### Sonic CD original
+
+Use o comando Mega-CD acima apontando para o CUE do Sonic CD USA. No título,
+**Enter** abre o menu; escolha New Game ou Continue e confirme com **Enter**.
+**Setas** movem e **Z/X/C** pulam, conforme os controles descritos no
+[manual original da Sega](https://www.sega.jp/genesismini2/assets/manual/pdf/US_Sonic-The-Hedgehog-CD.pdf).
+
+```powershell
+python tests/sonic_cd_smoke.py build/mdn-machine.exe "content/bios/mega-cd/usa/sua-bios.bin" "content/discs/mega-cd/Sonic CD (USA)/Sonic CD (USA).cue"
+```
+
+O teste formata memória temporária pela própria BIOS e compara título, fase parada
+e movimento/salto, incluindo vídeo e áudio após o boot. `--audio-start-frame N`
+escolhe o início do WAV de diagnóstico; não corta o áudio real da sessão. A identidade
+do disco faz parte do catálogo e da chave AOT, independentemente da pasta.
+
+Uma falta de tradução congela a execução e mantém a última imagem com o motivo
+no título da janela, até você fechá-la. O trecho precisa ser preparado offline;
+não há retomada usando o módulo antigo. No modo headless, a parada continua retornando 3.
 
 ### Teste de integração
 
@@ -119,7 +191,7 @@ Valida execução nativa real, frames, PCM, recusa de ROM modificada e preserva�
 - Ampliar a compatibilidade com jogos diferentes e novas revisões de hardware.
 - Melhorar compilação de blocos AOT, código em RAM, bancos de memória e cache.
 - Implementar saves SRAM/EEPROM e validar controles físicos.
-- **Mega-CD:** segundo 68000, BIOS original, CD Player, memória de backup, CDD/CDC e PCM/CDDA.
+- **Mega-CD:** ampliar a cobertura do Sonic CD e outros jogos, código cell/dot, bancos e revisões, e precisão de CDD/CDC, PCM/CDDA e temporização.
 - **32X:** dois SH-2, VDP adicional, PWM e sincronização, além do perfil combinado Mega-CD + 32X.
 - SVP, revisões regionais, Nomad, CDX, Wondermega, Mega-Tech, Mega Play e outras variantes verificadas.
 - Adaptadores Windows adicionais, Linux x64 e macOS Apple Silicon.

@@ -7,15 +7,19 @@
 #include <iomanip>
 #include <sstream>
 #include <set>
+#include <thread>
 #include <vector>
 #include "host.hpp"
 #include "aot.hpp"
+#include "code_memory.hpp"
 #include <md/md.hpp>
 #undef register
 using namespace ares;
 namespace mdn {
 std::uint64_t m68k_retired = 0, sub68k_retired = 0, z80_retired = 0;
 bool blocked = false;
+const char *missingCPU = "";
+unsigned missingPC = 0;
 std::filesystem::path prepared, discovery;
 void capture(const std::string &prefix, const std::vector<unsigned char> &bytes) {
   auto file = discovery / (prefix + std::string(Hash::SHA256(bytes).digest().data()) + ".bin");
@@ -37,20 +41,22 @@ void capture(const std::string &prefix, const std::vector<unsigned char> &bytes)
   if (!f)
     throw std::runtime_error("RAM capture write failed");
 }
-void captureProgram(unsigned address) {
-  unsigned base = address & 0x70000;
+template <class Memory> void capturePage(const char *kind, unsigned address, const Memory &memory) {
+  unsigned base = address & ~65535u;
   std::vector<unsigned char> bytes(65536);
   for (unsigned i = 0; i < 32768; ++i) {
-    unsigned v = MegaDrive::mcd.pram[(base >> 1) + i];
+    unsigned v = memory[(base >> 1) + i];
     bytes[i * 2] = v >> 8;
     bytes[i * 2 + 1] = v;
   }
   std::ostringstream prefix;
-  prefix << "pram-" << std::hex << std::setw(6) << std::setfill('0') << base << '-';
+  prefix << kind << '-' << std::hex << std::setw(6) << std::setfill('0') << base << '-';
   capture(prefix.str(), bytes);
 }
 [[noreturn]] void missing(const char *name, std::uint32_t pc) {
   blocked = true;
+  missingCPU = name;
+  missingPC = pc;
   std::cerr << "AOT_MISS cpu=" << name << " pc=0x" << std::hex << pc << std::dec
             << "; no fallback executed\n";
   try {
@@ -59,8 +65,15 @@ void captureProgram(unsigned address) {
       for (unsigned i = 0; i < 8192; i++)
         bytes[i] = MegaDrive::apu.ram[i];
       capture("z80-", bytes);
-    } else if (!std::strcmp(name, "sub68000") && pc < 0x80000) {
-      captureProgram(pc);
+    } else if (!std::strcmp(name, "sub68000")) {
+      auto &m = MegaDrive::mcd;
+      if (pc < 0x80000)
+        capturePage("pram", pc, m.pram);
+      else {
+        auto offset = subWordCode(pc, m.io.wramMode, m.io.wramSwitch, m.io.wramSelect);
+        if (offset != unmappedCode)
+          capturePage("wram", offset, m.wram);
+      }
     } else if (!std::strcmp(name, "68000")) {
       if (pc >= 0xe00000) {
         std::vector<unsigned char> bytes(65536);
@@ -73,7 +86,14 @@ void captureProgram(unsigned address) {
       } else if (MegaDrive::MegaCD()) {
         auto address = pc & ~0x1c0000;
         if (address >= 0x020000 && address < 0x040000 && MegaDrive::mcd.io.request)
-          captureProgram((unsigned(MegaDrive::mcd.io.pramBank) << 17) | (address & 0x1ffff));
+          capturePage("pram", (unsigned(MegaDrive::mcd.io.pramBank) << 17) | (address & 0x1ffff),
+                      MegaDrive::mcd.pram);
+        else {
+          auto &m = MegaDrive::mcd;
+          auto offset = mainWordCode(pc, m.io.wramMode, m.io.wramSwitch, m.io.wramSelect);
+          if (offset != unmappedCode)
+            capturePage("wram", offset, m.wram);
+        }
       }
     }
   } catch (const std::exception &e) {
@@ -87,6 +107,7 @@ struct Session : ares::Platform {
   mdn::Host host;
   std::vector<unsigned char> rom;
   std::vector<short> capturedAudio;
+  unsigned audioStartFrame = 0;
   std::shared_ptr<vfs::directory> systemPak = std::make_shared<vfs::directory>();
   std::shared_ptr<vfs::directory> cartPak = std::make_shared<vfs::directory>();
   std::shared_ptr<vfs::directory> discPak = std::make_shared<vfs::directory>();
@@ -172,7 +193,7 @@ struct Session : ares::Platform {
       short l = (short)std::clamp(mix[0] * 32767.0, -32768.0, 32767.0),
             r = (short)std::clamp(mix[1] * 32767.0, -32768.0, 32767.0);
       host.audio(l, r);
-      if (capturedAudio.size() < 960000) {
+      if (host.frames >= audioStartFrame && capturedAudio.size() < 960000) {
         capturedAudio.push_back(l);
         capturedAudio.push_back(r);
       }
@@ -292,6 +313,7 @@ int main(int argc, char **argv) {
     std::filesystem::path stateDirectory;
     std::filesystem::path inputRecording;
     std::filesystem::path disc;
+    unsigned audioStartFrame = 0;
     for (int i = 3; i < argc; i++) {
       if (std::string(argv[i]) == "--headless")
         headless = true;
@@ -308,7 +330,14 @@ int main(int argc, char **argv) {
         inputRecording = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--disc" && i + 1 < argc)
         disc = std::filesystem::u8path(argv[++i]);
-      else
+      else if (std::string(argv[i]) == "--audio-start-frame" && i + 1 < argc) {
+        std::string value = argv[++i];
+        std::size_t consumed;
+        auto frame = std::stoul(value, &consumed);
+        if (consumed != value.size() || frame > 36000)
+          throw std::runtime_error("Audio capture frame must be 0..36000");
+        audioStartFrame = (unsigned)frame;
+      } else
         throw std::runtime_error("unknown session argument");
     }
     mdn::prepared = std::filesystem::u8path(argv[2]);
@@ -316,6 +345,7 @@ int main(int argc, char **argv) {
     std::filesystem::create_directories(mdn::discovery);
     Session session(headless);
     session.stateDirectory = stateDirectory;
+    session.audioStartFrame = audioStartFrame;
     if (!inputRecording.empty())
       session.loadInput(inputRecording);
     session.start(std::filesystem::u8path(argv[1]), disc);
@@ -325,14 +355,14 @@ int main(int argc, char **argv) {
     session.saveFrame();
     session.saveAudio();
     session.saveState();
-    session.node->unload();
-    ares::platform = nullptr;
     auto &h = session.host;
     std::ostringstream result;
     result << "{\"blocked\":" << (mdn::blocked ? "true" : "false") << ",\"frames\":" << h.frames
            << ",\"m68k_native\":" << mdn::m68k_retired << ",\"z80_native\":" << mdn::z80_retired
            << ",\"sub68k_native\":" << mdn::sub68k_retired
            << ",\"cdda_nonzero\":" << session.cddaNonzero
+           << ",\"audio_capture_start_frame\":" << session.audioStartFrame
+           << ",\"captured_audio_frames\":" << session.capturedAudio.size() / 2
            << ",\"pcm_nonzero\":" << session.pcmNonzero << ",\"backup_loaded_sha256\":\""
            << session.backupLoadedHash << "\",\"backup_sha256\":\"" << session.backupHash << '"'
            << ",\"audio_samples\":" << h.samples << ",\"nonzero_audio\":" << h.nonzero_audio
@@ -341,8 +371,21 @@ int main(int argc, char **argv) {
                   std::chrono::steady_clock::now() - start)
                   .count()
            << "}\n";
-    std::cout << result.str();
+    std::cout << result.str() << std::flush;
     std::ofstream(mdn::prepared / "session-result.json") << result.str();
+    if (mdn::blocked && !headless) {
+      std::ostringstream title;
+      title << "AOT STOP " << mdn::missingCPU << " @ 0x" << std::hex << mdn::missingPC
+            << " | Offline preparation required; close to restart";
+      session.host.status(title.str());
+      std::cerr << "AOT_WINDOW_HOLD: CPU clocks stopped; close window to exit\n";
+      while (session.host.poll())
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    session.node->unload();
+    ares::platform = nullptr;
+    if (!headless)
+      std::cerr << "WINDOW_EXIT reason=" << session.host.closeReason() << '\n';
     if (!h.error.empty())
       std::cerr << h.error << '\n';
     return mdn::blocked ? 3 : (!h.error.empty() ? 1 : 0);

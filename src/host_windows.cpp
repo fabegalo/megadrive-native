@@ -16,6 +16,7 @@ struct Host::State {
   std::array<std::array<short, 2048>, 8> blocks{};
   unsigned block = 0, fill = 0;
   bool closed = false;
+  const char *closeReason = "none";
   std::array<bool, 256> keys{};
   std::array<std::uint64_t, 256> pulseUntil{};
   std::uint64_t frame = 0;
@@ -40,6 +41,8 @@ static LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM p, LPARAM l) {
     s->pulseUntil.fill(0);
   }
   if (m == WM_CLOSE) {
+    if (s)
+      s->closeReason = "WM_CLOSE";
     DestroyWindow(w);
     return 0;
   }
@@ -98,7 +101,7 @@ bool Host::poll() {
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
-  return !state->closed && !state->keys[VK_ESCAPE] && state->frame >= state->pulseUntil[VK_ESCAPE];
+  return !state->closed;
 }
 bool Host::button(const std::string &name) {
   ++input_polls;
@@ -241,5 +244,22 @@ void mdn::replaceFile(const std::filesystem::path &from, const std::filesystem::
     throw std::runtime_error("Backup RAM atomic replacement failed");
 #else
   std::filesystem::rename(from, to);
+#endif
+}
+
+void mdn::Host::status(const std::string &text) {
+#ifdef _WIN32
+  if (!headless)
+    SetWindowTextA(state->window, ("megadrive-native | " + text).c_str());
+#else
+  (void)text;
+#endif
+}
+
+const char *mdn::Host::closeReason() const {
+#ifdef _WIN32
+  return state->closeReason;
+#else
+  return "none";
 #endif
 }

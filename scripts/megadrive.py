@@ -21,7 +21,9 @@ def inspect_disc(path):
         with track.open('rb') as f:
             for chunk in iter(lambda:f.read(1024*1024),b''):digest.update(chunk)
         tracks.append({'path':str(track),'size':size,'sha256':digest.hexdigest()})
-    return {'path':str(path),'cue_sha256':sha(path.read_bytes()),'tracks':tracks}
+    cue_hash=sha(path.read_bytes())
+    identity={'cue_sha256':cue_hash,'tracks':[{k:t[k] for k in ('size','sha256')} for t in tracks]}
+    return {'path':str(path),'sha256':sha(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()),'cue_sha256':cue_hash,'tracks':tracks}
 def inspect(path,profile='md-ntsc-u-no-tmss'):
     path=pathlib.Path(path).resolve()
     size=path.stat().st_size
@@ -62,15 +64,18 @@ def validate_variants(directory):
     for image in images:
         data=image.read_bytes()
         if len(data)!=8192 or sha(data)!=image.stem[4:]:raise ValueError('Captured Z80 variant hash/size mismatch')
-    images=list(directory.glob('m68k-*.bin'))+list(directory.glob('pram-*.bin'))
+    images=list(directory.glob('m68k-*.bin'))+list(directory.glob('pram-*.bin'))+list(directory.glob('wram-*.bin'))
     if len(images)>64:raise ValueError('Discovery limit: more than 64 68000 RAM variants')
     for image in images:
         data=image.read_bytes()
         if image.stem.startswith('pram-'):
             import re
             if not re.fullmatch(r'pram-0[0-7]0000-[0-9a-f]{64}',image.stem):raise ValueError('Invalid program RAM page name')
+        if image.stem.startswith('wram-'):
+            import re
+            if not re.fullmatch(r'wram-0[0-3]0000-[0-9a-f]{64}',image.stem):raise ValueError('Invalid Word RAM page name')
         if len(data)!=65536 or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured 68000 variant hash/size mismatch')
-def preparation(path,build,profile='md-ntsc-u-no-tmss'):
+def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None):
     content=inspect(path,profile);build=build.resolve()
     run([cmake(),'--build',build,'--target','mdn-codegen','--parallel','4'])
     compiler=compiler_identity(build)
@@ -81,6 +86,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss'):
     discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     validate_variants(discovery)
     key={'schema':2,'rom_sha256':content['sha256'],'sources':tools,'compiler':compiler,'host':sys.platform+'-'+platform.machine(),'profile':profile,'native_abi':2,'variants':{p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}}
+    key['disc_sha256']=disc['sha256'] if disc else None
     directory=ROOT/'.local/aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
     discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')
@@ -93,7 +99,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss'):
         if old is not None and old==f.read_bytes():os.utime(f,ns=(stamp,stamp))
     if ops_old is not None and ops_old==ops_file.read_bytes():os.utime(ops_file,ns=(ops_stamp,ops_stamp))
     if inspect(content['path'],profile)['sha256']!=content['sha256']:raise ValueError('Content changed during preparation')
-    receipt={'key':key,'content':content,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp']}}
+    receipt={'key':key,'content':content,'disc':disc,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp']}}
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
     run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix()])
     exe=build/('mdn-machine.exe' if os.name=='nt' else 'mdn-machine')
@@ -112,24 +118,29 @@ def main():
     parser.add_argument('--disc',type=pathlib.Path)
     parser.add_argument('--state-dir',type=pathlib.Path)
     parser.add_argument('--input-script',type=pathlib.Path)
+    parser.add_argument('--audio-start-frame',type=int,default=0)
     a=parser.parse_args()
     if a.disc and a.profile!='mega-cd-ntsc-u':raise ValueError('A disc requires the Mega-CD profile')
     disc=inspect_disc(a.disc) if a.disc else None
     if a.frames<0 or a.frames>36000:raise ValueError('Frame limit must be 0..36000')
+    if not 0<=a.audio_start_frame<=36000:raise ValueError('Audio capture frame must be 0..36000')
     if a.command=='import':
-        content=inspect(a.rom,a.profile);directory=ROOT/'.local/catalog';directory.mkdir(parents=True,exist_ok=True);(directory/(content['sha256']+'.json')).write_text(json.dumps(content,indent=2));print(json.dumps(content,indent=2));return 0
-    directory,receipt,exe=preparation(a.rom,a.build,a.profile)
+        content=inspect(a.rom,a.profile);directory=ROOT/'.local/catalog';directory.mkdir(parents=True,exist_ok=True);(directory/(content['sha256']+'.json')).write_text(json.dumps(content,indent=2))
+        if disc:(directory/(disc['sha256']+'.json')).write_text(json.dumps(disc,indent=2))
+        print(json.dumps({'bios':content,'disc':disc} if disc else content,indent=2));return 0
+    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc)
     print('Prepared:',directory,flush=True)
+    if a.disc and inspect_disc(a.disc)!=disc:raise ValueError('Disc changed during preparation')
     if a.command=='prepare':return 0
     if sha(exe.read_bytes())!=receipt['binary_sha256']:raise ValueError('Prepared binary changed')
     if inspect(a.rom,a.profile)['sha256']!=receipt['content']['sha256']:raise ValueError('Content changed before launch')
     args=[exe,a.rom.resolve(),directory]
     if a.disc:
-        if inspect_disc(a.disc)!=disc:raise ValueError('Disc changed during preparation')
         (directory/'disc-receipt.json').write_text(json.dumps(disc,indent=2))
         args+=['--disc',a.disc.resolve()]
     if a.state_dir:args+=['--state-dir',a.state_dir.resolve()]
     if a.input_script:args+=['--input-script',a.input_script.resolve()]
+    if a.audio_start_frame:args+=['--audio-start-frame',str(a.audio_start_frame)]
     if a.headless:args+=['--headless']
     if a.frames:args+=['--frames',str(a.frames)]
     return subprocess.run([str(x) for x in args],timeout=900 if a.headless else None).returncode

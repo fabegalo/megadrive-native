@@ -78,6 +78,7 @@ int main(int argc, char **argv) {
     };
     std::vector<std::vector<unsigned char>> ramImages;
     std::vector<Image> pramImages;
+    std::vector<Image> wramImages;
     std::vector<std::filesystem::path> files;
     if (argc > 3)
       for (auto &file : std::filesystem::directory_iterator(std::filesystem::u8path(argv[3])))
@@ -85,16 +86,18 @@ int main(int argc, char **argv) {
     std::sort(files.begin(), files.end());
     for (auto &file : files) {
       const auto name = file.filename().string();
-      if ((name.starts_with("m68k-") || name.starts_with("pram-")) && file.extension() == ".bin") {
+      if ((name.starts_with("m68k-") || name.starts_with("pram-") || name.starts_with("wram-")) &&
+          file.extension() == ".bin") {
         std::ifstream f(file, std::ios::binary);
         std::vector<unsigned char> b(std::istreambuf_iterator<char>(f), {});
         if (b.size() != 65536)
           throw std::runtime_error("invalid captured 68000 RAM image");
-        if (name.starts_with("pram-")) {
+        if (name.starts_with("pram-") || name.starts_with("wram-")) {
           auto base = std::stoul(name.substr(5, 6), nullptr, 16);
-          if (base % 65536 || base >= 524288)
-            throw std::runtime_error("invalid program RAM page");
-          pramImages.push_back({(unsigned)base, std::move(b)});
+          bool program = name.starts_with("pram-");
+          if (base % 65536 || base >= (program ? 524288 : 262144))
+            throw std::runtime_error("invalid expansion RAM page");
+          (program ? pramImages : wramImages).push_back({(unsigned)base, std::move(b)});
         } else
           ramImages.push_back(std::move(b));
       }
@@ -106,7 +109,8 @@ int main(int argc, char **argv) {
               "\"m68k-native.inc\"\nusing namespace ares;using namespace "
               "ares::MegaDrive;\n";
     cpp << "// Local translation of user content. Do not distribute.\n#include "
-           "<md/md.hpp>\n#include \"aot.hpp\"\nusing namespace ares;using "
+           "<md/md.hpp>\n#include \"aot.hpp\"\n#include \"code_memory.hpp\"\nusing namespace "
+           "ares;using "
            "namespace ares::MegaDrive;\n";
     // Prepare semantic operations once; only address-bound image entries may invoke them.
     std::set<unsigned> shapes;
@@ -143,32 +147,43 @@ int main(int argc, char **argv) {
     for (unsigned n = 0; n < ramImages.size(); n++)
       cpp << "ram" << n << ",";
     cpp << "nullptr};\n";
-    for (unsigned n = 0; n < pramImages.size(); ++n) {
-      cpp << "static const Entry pram" << n << "[]={\n";
-      auto &b = pramImages[n].bytes;
-      for (unsigned i = 0; i < b.size(); i += 2) {
-        unsigned op = (b[i] << 8) | b[i + 1];
-        cpp << "{" << op << ",mdn68k_" << op << "},\n";
+    cpp << "struct Page{unsigned base;const Entry* entries;};\n";
+    for (auto kind : {std::string("pram"), std::string("wram")}) {
+      auto &images = kind == "pram" ? pramImages : wramImages;
+      for (unsigned n = 0; n < images.size(); ++n) {
+        cpp << "static const Entry " << kind << n << "[]={\n";
+        auto &b = images[n].bytes;
+        for (unsigned i = 0; i < b.size(); i += 2) {
+          unsigned op = (b[i] << 8) | b[i + 1];
+          cpp << "{" << op << ",mdn68k_" << op << "},\n";
+        }
+        cpp << "};\n";
       }
-      cpp << "};\n";
+      cpp << "static const Page " << kind << "Pages[]={";
+      for (unsigned n = 0; n < images.size(); ++n)
+        cpp << "{" << images[n].base << "," << kind << n << "},";
+      cpp << "{0,nullptr}};\nstatic const Entry* " << kind
+          << "Entry(unsigned address,unsigned opcode){"
+             "for(auto p:"
+          << kind
+          << "Pages)if(p.entries && (address&0xff0000)==p.base){"
+             "auto e=&p.entries[(address&65535)/2];if(e->opcode==opcode)return e;}return "
+             "nullptr;}\n";
     }
-    cpp << "struct Page{unsigned base;const Entry* entries;};static const Page pages[]={";
-    for (unsigned n = 0; n < pramImages.size(); ++n)
-      cpp << "{" << pramImages[n].base << ",pram" << n << "},";
-    cpp << "{0,nullptr}};\n"
-           "static const Entry* programEntry(unsigned address,unsigned opcode){"
-           "for(auto p:pages)if(p.entries && (address&0xff0000)==p.base){"
-           "auto e=&p.entries[(address&65535)/2];if(e->opcode==opcode)return e;}return nullptr;}\n";
     cpp << "const char* mdn::machine_profile(){return \"" << profile << "\";}\n";
     cpp << "const char* mdn::rom_sha256(){return \"" << nall::Hash::SHA256(d->rom).digest().data()
         << "\";}\nvoid "
            "mdn::step_m68k(){if(cpu.r.stop){cpu.wait(1);return;}unsigned "
            "pc=(cpu.r.pc-4)&0xffffff;if(pc&1)mdn::missing(\"68000\",pc);const "
            "Entry* e=nullptr;unsigned address=pc;"
-           "if(MegaCD() && pc<0x200000)address=pc&~0x1c0000;"
+           "if(MegaCD() && pc<0x400000)address=pc&~0x1c0000;"
            "if(address/2<std::size(entries))e=&entries[address/2];else "
            "if(MegaCD() && address>=0x020000 && address<0x040000 && mcd.io.request)"
-           "e=programEntry((unsigned(mcd.io.pramBank)<<17)|(address&0x1ffff),cpu.r.ir);else "
+           "e=pramEntry((unsigned(mcd.io.pramBank)<<17)|(address&0x1ffff),cpu.r.ir);else "
+           "if(MegaCD() && "
+           "mainWordCode(pc,mcd.io.wramMode,mcd.io.wramSwitch,mcd.io.wramSelect)!=unmappedCode)"
+           "e=wramEntry(mainWordCode(pc,mcd.io.wramMode,mcd.io.wramSwitch,mcd.io.wramSelect),cpu.r."
+           "ir);else "
            "if(pc>=0xe00000){for(auto "
            "p:ramModules)if(p&&p[(pc&65535)/"
            "2].opcode==cpu.r.ir){e=&p[(pc&65535)/"
@@ -176,7 +191,10 @@ int main(int argc, char **argv) {
            "m68k_retired;e->run(cpu);}\n"
            "void mdn::step_sub68k(){if(mcd.r.stop){mcd.wait(1);return;}"
            "unsigned pc=(mcd.r.pc-4)&0xffffff;const Entry* e=nullptr;"
-           "if(!(pc&1)&&pc<0x80000)e=programEntry(pc,mcd.r.ir);"
+           "if(!(pc&1)&&pc<0x80000)e=pramEntry(pc,mcd.r.ir);else "
+           "if(subWordCode(pc,mcd.io.wramMode,mcd.io.wramSwitch,mcd.io.wramSelect)!=unmappedCode)"
+           "e=wramEntry(subWordCode(pc,mcd.io.wramMode,mcd.io.wramSwitch,mcd.io.wramSelect),mcd.r."
+           "ir);"
            "if(!e)mdn::missing(\"sub68000\",pc);++sub68k_retired;e->run(mcd);}\n";
     std::cout << "68000: " << ops.size() << " statically translated instruction entries\n";
     cpp.flush();

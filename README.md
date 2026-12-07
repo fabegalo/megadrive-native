@@ -14,11 +14,11 @@
 
 </div>
 
-> **Experimental research, not general game compatibility.** Golden Axe has been observed running through offline AOT on Windows x64. Mega-CD and 32X are planned, not implemented. No game, BIOS or firmware is distributed.
+> **Experimental research, not general game compatibility.** Golden Axe, the original USA 1.10 Sega CD BIOS and Sonic CD USA's first stage have run through offline AOT on Windows x64. Full campaigns, other CD titles and 32X remain unqualified. No game, BIOS or firmware is distributed.
 
 Static ahead-of-time recompilation and an integrated hardware runtime for the
 classic Sega Mega Drive / Genesis family. Original code: BSD-3-Clause.
-**Experimental native execution: Golden Axe and the original USA Sega CD 1.10 BIOS boot.
+**Experimental native execution: Golden Axe, the USA Sega CD 1.10 BIOS and Sonic CD USA boot.
 This is not a general compatibility or full-fidelity certification.**
 
 A C++20/CMake native machine runs offline-translated original cartridge code with
@@ -69,6 +69,24 @@ gaps. Compilation alone does not
 establish those properties. Linux x64 and macOS Apple Silicon are goals;
 interactive adapters for them are not implemented.
 
+Sonic CD USA was booted by that same original BIOS, through its CDD/CDC loader,
+into its original title, opening movie and Palmtree Panic. The first-stage
+regression completed 3,600 frames without a translation miss: 35,436,101 main
+68000, 59,115,582 sub-68000 and 18,302,389 Z80 native instructions. Recorded right
+and jump inputs changed both original video and audio. The maintainer confirmed
+audible music and working controls in the native window. No Sonic-specific
+runtime branches, entry-point patches or replacements are used.
+
+Disc identity (CUE plus ordered track hashes):
+`cdf90242605bf60b3e25f530295980e4e7bb97d33f9c35b54e98704b6a57094e`.
+This is first-stage evidence, not full-game certification. Further interactive
+play encountered further Word/main RAM programs; they were captured and prepared offline.
+Unvisited overlays, stages and time periods can still require more preparation.
+The subsequent interactive session completed 7,399 frames in 124.7 seconds with
+80,354,953 main 68000, 130,565,086 sub-68000 and 39,012,818 Z80 native instructions,
+no AOT miss, and normal window-close shutdown. The maintainer confirmed it ran
+without further problems.
+
 ## Build and use
 
 Requirements: Git, CMake 3.24+, Clang with C++20 support, Python 3.10+ for preparation,
@@ -79,7 +97,7 @@ Clang, CMake and Ninja on PATH. This project does not install tools automaticall
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-cmake --build build --target mdn-codegen --parallel 4
+cmake --build build --target mdn-codegen mdn-code-memory-tests --parallel 4
 ctest --test-dir build --output-on-failure
 python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
 python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
@@ -98,7 +116,8 @@ outputs are stored under ignored .local/ directories.
 
 Use prepare to compile without starting, or play/run with --headless --frames 600
 for a bounded run without host devices. Omitting --frames in interactive mode
-runs until the window closes or Escape is pressed. Keyboard: arrows, Z/X/C =
+runs until the window closes (X or Alt+F4). Escape no longer closes the session.
+Keyboard: arrows, Z/X/C =
 A/B/C, Enter = Start. XInput controller 1 is supported by the Windows adapter;
 physical-device behavior requires separate validation.
 
@@ -136,17 +155,37 @@ contain one `first-frame end-frame Button` interval per line, with the end exclu
 they enter through the same original input nodes. They are reproducible controller
 events, not menu implementations. The supervisor passes this option through.
 
+For Sonic CD, use the Mega-CD command above with the original Sonic CD USA CUE.
+At its title, Enter opens the original game menu; choose New Game or Continue
+and confirm with Enter. Arrows move, and Z/X/C are the original jump buttons.
+The original [Sega manual](https://www.sega.jp/genesismini2/assets/manual/pdf/US_Sonic-The-Hedgehog-CD.pdf)
+describes the menu and controls. To reproduce BIOS formatting, title, first-stage
+idle/input comparisons and post-boot audio using private temporary save memory:
+
+~~~powershell
+python tests/sonic_cd_smoke.py build/mdn-machine.exe "content/bios/mega-cd/usa/your-bios.bin" "content/discs/mega-cd/Sonic CD (USA)/Sonic CD (USA).cue"
+~~~
+
+The optional --audio-start-frame N diagnostic records up to ten seconds starting
+at frame N; actual host audio is always generated from the start. Disc identity
+is recorded in the import catalog and AOT preparation key, independent of its
+parent folder.
+
 An AOT_MISS returns exit code 3. A stopped base 68000/Z80 RAM image is stored in
 .local/discovery/<ROM or BIOS SHA-256>/ and can feed a later offline preparation.
 Mega-CD program RAM is captured as bounded 64 KiB physical pages with address and
-hash identity. Missing executable Word RAM or other mappings remain explicit stops.
+hash identity. Linear Word RAM execution respects 2M ownership and 1M bank wiring;
+cell-/dot-mapped executable views and unprepared variants remain explicit stops.
 Rerun preparation and then launch again; the running
 session never invokes a compiler to cover a missing instruction. last-frame.ppm
 is a local diagnostic frame. last-audio.wav contains at most the first ten
 seconds of generated 48 kHz stereo PCM; session-result.json records actual
 retirement/output counters. These diagnostics are not distributed content.
 Unknown banks, unprepared variants and unsupported hardware remain explicit
-blockers; repeated preparation does not guarantee their resolution.
+blockers; repeated preparation does not guarantee their resolution. In an
+interactive AOT stop the machine freezes, saves diagnostics/backup RAM, and keeps
+the last frame with a reason in the window title until you close it. It cannot
+resume with the old native module. Headless runs still return code 3 immediately.
 
 For an end-to-end regression after preparation (using your own matching ROM):
 
@@ -165,8 +204,8 @@ of x360-native, ps2-native, ps3-native and xone-native. [AGENTS.md](AGENTS.md) d
 maintenance rules; [deps.lock.json](deps.lock.json) fixes the hardware revision.
 
 SVP, 32X, CD+32X, additional regional/model revisions, portable/integrated variants
-and Mega-Tech/Mega Play are planned and unqualified. Mega-CD game boot and gameplay,
-executable Word RAM and other banks still need vertical validation. The provider's
+and Mega-Tech/Mega Play are planned and unqualified. Other CD games, full Sonic CD
+campaigns, cell-/dot-mapped code and other banks still need validation. The provider's
 CDD command model, seek timing, PCM/filter behavior and other hardware approximations
 need conformance work; running the original BIOS does not certify drive-MCU firmware
 execution or physical-console fidelity. No invented firmware, dashboard or hardware

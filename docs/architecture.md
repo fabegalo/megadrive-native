@@ -39,9 +39,13 @@ missing address mapping. The address/expected-opcode registry is still mandatory
 
 68000/Z80 programs loaded into RAM require offline-prepared instruction shapes at
 each address. A miss stops the machine without retiring the missing instruction
-and stores a 64 KiB main-RAM, 64 KiB physical Mega-CD program-RAM page or 8 KiB
+and stores a 64 KiB main-RAM, 64 KiB physical Mega-CD program/Word-RAM page or 8 KiB
 Z80-RAM variant locally. Main RAM aliases, the Z80's $2000-$3fff mirror and the
 main CPU's program-RAM bank are mapped before selecting the prepared entry.
+Word RAM instruction addresses resolve to physical pages with the device's current
+2M ownership or 1M linear bank selection. Both CPUs use those same prepared bytes;
+the mapping does not read the bus, acquire ownership or add guest cycles. Cell-
+and dot-mapped instruction execution remains an explicit unsupported mapping.
 A later preparation compiles this variant into the same address/byte-guarded native registry.
 Operands remain guest memory reads; opcode/prefix guards are checked before any
 instruction side effects. This does not establish support for every self-modifying
@@ -57,16 +61,18 @@ DMA workaround from genrecomp is integrated.
 
 The exposed profiles are non-TMSS NTSC-U base cartridges and experimental Mega-CD.
 The original USA 1.10 BIOS is qualified for boot, CD Player and memory formatting.
-PAL,
-TMSS boot ROMs and model/revision-specific digital and analog behavior need explicit
+PAL, TMSS boot ROMs and model/revision-specific digital and analog behavior need explicit
 qualification. TecToy PAL-M must not be inferred from a generic PAL 50 Hz profile.
 
 Mega-CD uses the same machine's second native 68000, original BIOS image,
 program/Word RAM hardware, CDD/CDC, DMA, stamp GPU, PCM/CDDA and VDP. Missing native
-code in executable Word RAM or other mappings still stops; exposing these devices
+code in executable RAM or other mappings still stops; exposing these devices
 does not qualify CD-game boot or gameplay. CUE/BINARY mounting uses the pinned
 provider's original sector/subchannel view, loaded read-only without another disc
 copy on disk. Windows paths are normalized for its CUE-relative track resolution.
+The cache key and preparation receipt include a disc identity derived from its
+CUE and ordered track hashes, independent of the parent folder. Import catalogs
+both BIOS and disc. Changing a track or the CUE invalidates that media identity.
 
 Backup RAM is loaded at machine creation, including an empty tray, rather than
 being reloaded on disc connection. Persistent 8 KiB storage is separate from the
@@ -119,4 +125,22 @@ on all three CPUs, and persistence across processes. It uses temporary storage
 and original controller events through the same input nodes. Negative controls
 reject altered firmware, corrupt backup RAM and truncated input recordings.
 With the user's Sonic CD USA CUE, it also checks actual nonzero CD-DA output and
-unchanged original track hashes. These tests do not claim CD-game compatibility.
+unchanged original track hashes.
+
+tests/sonic_cd_smoke.py formats private memory through the original BIOS, boots the
+disc, and compares observed Palmtree Panic frames with and without right/jump
+inputs. WAV capture starts after boot. The maintainer confirmed audible music
+and controls in the native window. These checks qualify the first-stage path,
+not the campaign or other titles. Interactive play found additional executable
+Word/main RAM overlays; those remain explicit stops until prepared offline.
+
+Interactive AOT misses save diagnostics/backup RAM and hold the original last
+frame with an explanatory window title. No CPU clocks advance while held. The
+old native module cannot resume; close and prepare offline before restarting.
+Headless misses return 3 immediately. Windows shutdown is X/Alt+F4, not Escape.
+tests/aot_window_smoke.py uses an isolated BIOS module without RAM translations
+to verify a real missing Z80 program holds the interactive process open.
+
+--audio-start-frame selects the first frame eligible for the bounded diagnostic
+WAV, so game audio can be captured after BIOS startup. It never suppresses or
+retimes host audio, device clocks or generated samples. Its default remains zero.

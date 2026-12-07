@@ -41,7 +41,16 @@ class ContentTests(unittest.TestCase):
             cue=disc/'disc.cue';cue.write_text('FILE "audio.bin" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n')
             original=pipeline.inspect_disc(cue)
             self.assertEqual(original['tracks'][0]['sha256'],pipeline.sha(bytes(2352)))
-            track.write_bytes(bytes([1])+bytes(2351));self.assertNotEqual(original,pipeline.inspect_disc(cue))
+            track.write_bytes(bytes([1])+bytes(2351));changed=pipeline.inspect_disc(cue)
+            self.assertNotEqual(original['sha256'],changed['sha256'])
+            disc.rename(d/'relocated');cue=d/'relocated/disc.cue'
+            self.assertEqual(pipeline.inspect_disc(cue)['sha256'],changed['sha256'])
             (d/'outside.bin').write_bytes(bytes(2352));cue.write_text('FILE "../outside.bin" BINARY\n')
             with self.assertRaisesRegex(ValueError,'escapes'):pipeline.inspect_disc(cue)
+    def test_word_ram_page_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=pathlib.Path(tmp);b=bytes(65536)
+            p=d/('wram-030000-'+pipeline.sha(b)+'.bin');p.write_bytes(b);pipeline.validate_variants(d)
+            p.rename(d/('wram-040000-'+pipeline.sha(b)+'.bin'))
+            with self.assertRaisesRegex(ValueError,'Word RAM'):pipeline.validate_variants(d)
 if __name__=='__main__':unittest.main()

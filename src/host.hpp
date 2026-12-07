@@ -11,6 +11,8 @@ struct Host {
   ~Host();
   bool poll();
   bool button(const std::string &);
+  void status(const std::string &);
+  const char *closeReason() const;
   void video(const std::uint32_t *, unsigned pitch, unsigned w, unsigned h);
   void audio(std::int16_t left, std::int16_t right);
   std::vector<std::uint32_t> pixels;
