@@ -1,0 +1,17 @@
+/content/
+/build/
+/out/
+/.local/
+__pycache__/
+*.pyc
+CMakeFiles/
+CMakeCache.txt
+*.exe
+*.dll
+*.pdb
+*.obj
+*.o
+*.a
+*.so
+*.dylib
+.DS_Store

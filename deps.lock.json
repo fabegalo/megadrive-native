@@ -1,0 +1,8 @@
+{
+  "ares": {
+    "url": "https://github.com/ares-emulator/ares.git",
+    "revision": "99a40a48677075c4b6b120ef69c656fe48fbed98",
+    "license": "ISC; per-file notices retained",
+    "role": "Hardware, scheduler and native instruction semantic helpers; original CPU dispatch excluded"
+  }
+}
