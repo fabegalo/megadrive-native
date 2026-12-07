@@ -2,6 +2,60 @@ import importlib.util,pathlib,tempfile,unittest
 root=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('pipeline',root/'scripts/megadrive.py');pipeline=importlib.util.module_from_spec(spec);spec.loader.exec_module(pipeline)
 class ContentTests(unittest.TestCase):
+    def test_compiler_feedback_is_part_of_native_identity(self):
+        for option in ('-fprofile-instr-use','-fprofile-sample-use','-fprofile-use'):
+            with self.subTest(option=option),tempfile.TemporaryDirectory() as tmp:
+                d=pathlib.Path(tmp);compiler=d/'clang.bin';compiler.write_bytes(b'compiler')
+                profile=d/'feedback data.profdata';profile.write_bytes(b'first')
+                cache=d/'CMakeCache.txt'
+                cache.write_text(f'CMAKE_CXX_COMPILER:FILEPATH={compiler}\nCMAKE_BUILD_TYPE:STRING=Release\nCMAKE_CXX_FLAGS:STRING=/clang:{option}="{profile}"\n')
+                first=pipeline.compiler_identity(d)
+                self.assertEqual(first['profile_inputs'],{str(profile.resolve()):pipeline.sha(b'first')})
+                pipeline.write_compiler_stamp(d,first)
+                stamp=d/'mdn-compiler-input.hpp';original_stamp=stamp.read_bytes();original_time=stamp.stat().st_mtime_ns
+                pipeline.write_compiler_stamp(d,first)
+                self.assertEqual(stamp.stat().st_mtime_ns,original_time)
+                profile.write_bytes(b'second')
+                second=pipeline.compiler_identity(d)
+                self.assertNotEqual(first,second)
+                pipeline.write_compiler_stamp(d,second)
+                self.assertNotEqual(stamp.read_bytes(),original_stamp)
+                profile.unlink()
+                with self.assertRaisesRegex(ValueError,'Compiler profile'):pipeline.compiler_identity(d)
+    def test_sh2_offline_decoding_fields(self):
+        spec=importlib.util.spec_from_file_location('sh2_codegen',root/'scripts/sh2_codegen.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        table=module.decode_table()
+        for opcode,expected in [(0x1234,('MOVLS4',(3,4,2))),(0x8123,('MOVWS4',(3,2))),(0xa801,('BRA',(2049,))),(0xc7ff,('MOVA',(255,))),(0x4f2b,('JMP',(15,))),(0x6a53,('MOV',(5,10))),(0x0009,('NOP',())),(0xffff,('ILLEGAL',()))]:
+            self.assertEqual(table[opcode],expected)
+        encode=lambda words:b''.join(v.to_bytes(2,'big') for v in words)
+        loops=module.find_polls(encode([0x6090,0xc802,0x8bfc]),table)
+        self.assertEqual(loops,[(4,[0x6090,0xc802,0x8bfc],9,1,0)])
+        loops=module.find_polls(encode([0xc517,0x6008,0xc801,0x89fb]),table)
+        self.assertEqual(loops,[(6,[0xc517,0x6008,0xc801,0x89fb],16,2,46)])
+        self.assertEqual(module.find_polls(encode([0x6000,0xc802,0x8bfc]),table),[])
+        self.assertEqual(module.find_polls(encode([0x6202,0x3120,0x89fc]),table),[(4,[0x6202,0x3120,0x89fc],0,4,0)])
+        self.assertEqual(module.find_blocks(encode([0x4110,0x8bfd]),table),[(0,[0x4110,0x8bfd])])
+        self.assertEqual(module.find_blocks(encode([0x0009,0x8b01]),table),[])
+        self.assertEqual(module.find_blocks(encode([0x8bfc]),table),[])
+    def test_32x_firmware_identity_and_ambiguity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=pathlib.Path(tmp)
+            for name,size in [('vector',256),('master',2048),('slave',1024)]:
+                b=bytearray(size);b[:4]=(0x20).to_bytes(4,'big');(d/(name+'.bin')).write_bytes(b)
+            result=pipeline.inspect_32x_firmware(d)
+            self.assertEqual(result['master']['size'],2048)
+            p=d/'slave.bin';b=p.read_bytes();p.write_bytes(b[:20]+bytes([1])+b[21:])
+            self.assertNotEqual(result['slave']['sha256'],pipeline.inspect_32x_firmware(d)['slave']['sha256'])
+            (d/'duplicate.bin').write_bytes((d/'master.bin').read_bytes())
+            with self.assertRaisesRegex(ValueError,'exactly one'):pipeline.inspect_32x_firmware(d)
+    def test_32x_profile_and_changed_ram(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=pathlib.Path(tmp);p=d/'test.32x';b=bytearray(1024);b[256:264]=b'SEGA 32X';b[4:8]=(512).to_bytes(4,'big');p.write_bytes(b)
+            pipeline.inspect(p,'32x-ntsc-u')
+            with self.assertRaisesRegex(ValueError,'32x-ntsc-u'):pipeline.inspect(p)
+            data=bytes(65536);ram=d/('sdram-030000-'+pipeline.sha(data)+'.bin');ram.write_bytes(data);pipeline.validate_variants(d)
+            ram.write_bytes(bytes([1])+data[1:])
+            with self.assertRaisesRegex(ValueError,'SH-2 variant'):pipeline.validate_variants(d)
     def test_read_only_identity_and_bad_reset(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=pathlib.Path(tmp)/'original.md';b=bytearray(1024);b[256:260]=b'SEGA';b[4:8]=(512).to_bytes(4,'big');p.write_bytes(b)

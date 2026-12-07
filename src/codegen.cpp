@@ -70,8 +70,17 @@ int main(int argc, char **argv) {
     auto out = std::filesystem::u8path(argv[2]);
     std::filesystem::create_directories(out);
     const std::string profile = argc > 4 ? argv[4] : "md-ntsc-u-no-tmss";
-    if (profile != "md-ntsc-u-no-tmss" && profile != "mega-cd-ntsc-u")
+    if (profile != "md-ntsc-u-no-tmss" && profile != "mega-cd-ntsc-u" && profile != "32x-ntsc-u")
       throw std::runtime_error("unsupported machine profile");
+    std::vector<unsigned char> vectors;
+    if (profile == "32x-ntsc-u") {
+      if (argc != 6)
+        throw std::runtime_error("32X requires original vector ROM");
+      std::ifstream input(std::filesystem::u8path(argv[5]), std::ios::binary);
+      vectors.assign(std::istreambuf_iterator<char>(input), {});
+      if (vectors.size() != 256)
+        throw std::runtime_error("32X vector ROM must be 256 bytes");
+    }
     struct Image {
       unsigned base;
       std::vector<unsigned char> bytes;
@@ -134,6 +143,12 @@ int main(int argc, char **argv) {
     for (auto [pc, op] : ops)
       cpp << "{" << op << ",mdn68k_" << op << "},\n";
     cpp << "};\n";
+    cpp << "static const Entry vectorEntries[]={";
+    for (unsigned i = 0; i < vectors.size(); i += 2) {
+      unsigned op = vectors[i] << 8 | vectors[i + 1];
+      cpp << "{" << op << ",mdn68k_" << op << "},";
+    }
+    cpp << "{0,nullptr}};\n";
     for (unsigned n = 0; n < ramImages.size(); n++) {
       cpp << "static const Entry ram" << n << "[]={\n";
       auto &b = ramImages[n];
@@ -177,7 +192,10 @@ int main(int argc, char **argv) {
            "pc=(cpu.r.pc-4)&0xffffff;if(pc&1)mdn::missing(\"68000\",pc);const "
            "Entry* e=nullptr;unsigned address=pc;"
            "if(MegaCD() && pc<0x400000)address=pc&~0x1c0000;"
-           "if(address/2<std::size(entries))e=&entries[address/2];else "
+           "if(Mega32X()){"
+           "address=m32xCartridgeCode(pc,m32x.io.adapterEnable,m32x.dreq.vram,m32x.io.romBank);"
+           "if(m32x.io.adapterEnable && pc<0x100)e=&vectorEntries[pc/2];}"
+           "if(!e && address/2<std::size(entries))e=&entries[address/2];else "
            "if(MegaCD() && address>=0x020000 && address<0x040000 && mcd.io.request)"
            "e=pramEntry((unsigned(mcd.io.pramBank)<<17)|(address&0x1ffff),cpu.r.ir);else "
            "if(MegaCD() && "

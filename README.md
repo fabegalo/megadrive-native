@@ -14,7 +14,7 @@
 
 </div>
 
-> **Experimental research, not general game compatibility.** Golden Axe, the original USA 1.10 Sega CD BIOS and Sonic CD USA's first stage have run through offline AOT on Windows x64. Full campaigns, other CD titles and 32X remain unqualified. No game, BIOS or firmware is distributed.
+> **Experimental research, not general game compatibility.** Golden Axe, the original USA 1.10 Sega CD BIOS, Sonic CD USA's first stage and Mortal Kombat II 32X's first fight have run through offline AOT on Windows x64. Full campaigns, other titles and physical hardware fidelity remain unqualified. No game, BIOS or firmware is distributed.
 
 Static ahead-of-time recompilation and an integrated hardware runtime for the
 classic Sega Mega Drive / Genesis family. Original code: BSD-3-Clause.
@@ -28,10 +28,10 @@ generated translation or captured RAM is distributed.
 
 ## Current scope
 
-The exposed profiles are base NTSC-U cartridges and experimental NTSC-U Mega-CD,
+The exposed profiles are base NTSC-U cartridges, experimental NTSC-U Mega-CD and cartridge 32X,
 without TMSS, on Windows x64. Software VDP, FM/PSG, buses, controllers and timing use pinned ISC-licensed
 [ares](https://github.com/ares-emulator/ares) hardware. The 68000 and Z80 session
-hooks, including the Mega-CD's second 68000, use prepared native operations. A missing translation stops explicitly;
+hooks, including the Mega-CD's second 68000 and both 32X SH-2 contexts, use prepared native operations. A missing translation stops explicitly;
 there is no instruction-interpreter or JIT fallback for these CPUs.
 
 Validation on Windows x64 with the user's **Golden Axe (World) (Rev A)**,
@@ -89,15 +89,45 @@ without further problems.
 
 ## Build and use
 
-Requirements: Git, CMake 3.24+, Clang with C++20 support, Python 3.10+ for preparation,
-and the Windows SDK/MSVC libraries on Windows. Use an x64 C++ developer shell with
+The experimental `32x-ntsc-u` profile booted the user's original Mortal Kombat II
+Japan/USA cartridge through all three original 32X boot ROMs into its first fight,
+using the same 68000, Z80, two SH-2s, VDPs, YM/PSG and PWM machine. Cartridge
+SHA-256: `2cb563914f6187f0f97588c46ccb112c7de2194b346a33992f5c69ca7611a65b`.
+The 3,000-frame idle/input regression completed without fallback: the idle case
+retired 32,745,908 main-68000, 22,755,428 Z80, 975,357,848 master-SH-2 and
+935,817,532 slave-SH-2 instructions. Recorded movement and attacks changed both
+the original first-fight video and captured audio, including the six-button path.
+Mutated firmware was rejected before execution; original inputs remained intact.
+
+On the Ryzen 7 5700X3D development PC, the optimized native build completed the
+two 3,000-frame cases in 39.3–39.6 seconds, with recent combat rates of 68–70 fps
+headless. A 3,600-frame run retained 63.5 fps in its final combat interval and
+the same CPU/device, image and audio hashes. The Windows window showed 60.2 fps;
+the maintainer confirmed near-60-fps combat, audible sound and working controls.
+The interactive session has no automatic frame or time limit.
+
+This measured build uses Clang 22 Release, x86-64-v3, znver3 tuning, disabled
+floating-point contraction and locally trained IR PGO. Instrumentation used
+`-fprofile-generate` on already translated native code; `llvm-profdata` merged
+the resulting data for a later offline build with `-fprofile-use=...`.
+No profile is distributed. Compiler/profile identities are hashed into the AOT
+receipt and force dependent objects to rebuild when changed. Full campaigns,
+physical gamepads and hardware conformance remain unqualified.
+
+~~~powershell
+python tests/mortal_kombat_ii_smoke.py build/mdn-machine.exe "content/roms/32x/Mortal Kombat II (Japan, USA) (En).32x"
+~~~
+
+Requirements: Git, CMake 3.24+, Clang with C++20 support, Python 3.10+,
+and the Windows SDK/MSVC libraries on Windows. Visual Studio 2022 Build Tools with
+"Desktop development with C++" and "C++ Clang tools for Windows" provides all of them except Python and Git. Use an x64 C++ developer shell with
 Clang, CMake and Ninja on PATH. This project does not install tools automatically.
 
 ~~~powershell
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-cmake --build build --target mdn-codegen mdn-code-memory-tests --parallel 4
+cmake --build build --target mdn-codegen mdn-code-memory-tests mdn-sh2-aot-tests --parallel 4
 ctest --test-dir build --output-on-failure
 python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
 python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
@@ -110,8 +140,8 @@ Keep 32X cartridges in **content/roms/32x/**, CD images in
 together, and BIOS files in **content/bios/mega-cd/** grouped by region or model.
 These storage folders do not imply support for the corresponding hardware.
 The cartridge importer accepts even-sized 512-byte to
-4-MiB raw images with a SEGA header. Archives, SMD and 32X cartridge
-hardware are not currently exposed. Mega-CD media requires its own profile. Originals are read-only; catalog and AOT
+4-MiB raw images with a SEGA header. Archives and SMD are not exposed.
+32X and Mega-CD require their own explicit profiles. Originals are read-only; catalog and AOT
 outputs are stored under ignored .local/ directories.
 
 Use prepare to compile without starting, or play/run with --headless --frames 600
@@ -120,6 +150,23 @@ runs until the window closes (X or Alt+F4). Escape no longer closes the session.
 Keyboard: arrows, Z/X/C =
 A/B/C, Enter = Start. XInput controller 1 is supported by the Windows adapter;
 physical-device behavior requires separate validation.
+
+For cartridge 32X, place your original boot ROMs in **content/bios/32x/**:
+one 256-byte 68000 ROM, one 2,048-byte master SH-2 ROM and one 1,024-byte
+slave SH-2 ROM. Original filenames are retained; ambiguous, blank or invalid
+images are rejected. Their hashes participate in preparation identity and are
+checked by the native machine. No bundled replacement boot ROM is used.
+
+~~~powershell
+python scripts/megadrive.py import "content/roms/32x/your-game.32x" --profile 32x-ntsc-u
+python scripts/megadrive.py play "content/roms/32x/your-game.32x" --profile 32x-ntsc-u
+~~~
+
+The initial 32X importer exposes power-of-two raw cartridges, at most 4 MiB,
+with the SEGA 32X header. `--firmware-dir` selects a different local BIOS folder.
+The original six-button pad is connected: arrows, Z/X/C = A/B/C,
+A/S/D = X/Y/Z, Shift = Mode, Enter = Start. The extra VDP and PWM share the
+base machine's buses, clocks, state and output. CD+32X is still unexposed.
 
 For the original Mega-CD BIOS, use an unmodified, big-endian 128 KiB NTSC-U dump:
 
@@ -203,7 +250,7 @@ The [architecture](docs/architecture.md) preserves the seven logical boundaries
 of x360-native, ps2-native, ps3-native and xone-native. [AGENTS.md](AGENTS.md) defines
 maintenance rules; [deps.lock.json](deps.lock.json) fixes the hardware revision.
 
-SVP, 32X, CD+32X, additional regional/model revisions, portable/integrated variants
+SVP, CD+32X, further 32X cartridges/revisions, additional regional/model revisions, portable/integrated variants
 and Mega-Tech/Mega Play are planned and unqualified. Other CD games, full Sonic CD
 campaigns, cell-/dot-mapped code and other banks still need validation. The provider's
 CDD command model, seek timing, PCM/filter behavior and other hardware approximations

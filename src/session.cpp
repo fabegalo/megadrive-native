@@ -17,6 +17,8 @@
 using namespace ares;
 namespace mdn {
 std::uint64_t m68k_retired = 0, sub68k_retired = 0, z80_retired = 0;
+std::uint64_t shm_retired = 0, shs_retired = 0;
+std::uint64_t fused_poll_instructions = 0;
 bool blocked = false;
 const char *missingCPU = "";
 unsigned missingPC = 0;
@@ -65,6 +67,17 @@ template <class Memory> void capturePage(const char *kind, unsigned address, con
       for (unsigned i = 0; i < 8192; i++)
         bytes[i] = MegaDrive::apu.ram[i];
       capture("z80-", bytes);
+    } else if (!std::strcmp(name, "sh2-master") || !std::strcmp(name, "sh2-slave")) {
+      auto address = pc & 0x1fffffff;
+      if (pc >> 29 <= 1 && address >= 0x06000000 && address < 0x06040000)
+        capturePage("sdram", address & 0x3ffff, MegaDrive::m32x.sdram);
+      else if (pc >> 29 == ares::SH2::Area::Data) {
+        auto &cpu = !std::strcmp(name, "sh2-master") ? MegaDrive::m32x.shm : MegaDrive::m32x.shs;
+        std::vector<unsigned char> bytes(4096);
+        for (unsigned i = 0; i < 4096; ++i)
+          bytes[i] = cpu.cache.lines[i / 16].bytes[i % 16];
+        capture("shcache-", bytes);
+      }
     } else if (!std::strcmp(name, "sub68000")) {
       auto &m = MegaDrive::mcd;
       if (pc < 0x80000)
@@ -114,9 +127,11 @@ struct Session : ares::Platform {
   Node::System node;
   std::vector<Node::Audio::Stream> streams;
   bool megaCD = false;
+  bool mega32X = false;
+  std::filesystem::path firmware[3];
   std::filesystem::path stateDirectory;
   std::string backupLoadedHash, backupHash;
-  std::uint64_t cddaNonzero = 0, pcmNonzero = 0;
+  std::uint64_t cddaNonzero = 0, pcmNonzero = 0, pwmNonzero = 0;
   struct Press {
     unsigned first, last;
     std::string button;
@@ -151,8 +166,8 @@ struct Session : ares::Platform {
     std::ifstream f(path);
     if (!f)
       throw std::runtime_error("Input recording unreadable");
-    const std::set<std::string> buttons = {"Up", "Down", "Left",  "Right", "A",
-                                           "B",  "C",    "Start", "Reset"};
+    const std::set<std::string> buttons = {"Up",    "Down",  "Left", "Right", "A", "B",   "C",
+                                           "Start", "Reset", "X",    "Y",     "Z", "Mode"};
     std::string line;
     while (std::getline(f, line)) {
       if (line.find_first_not_of(" \t\r") == std::string::npos)
@@ -186,6 +201,8 @@ struct Session : ares::Platform {
             ++cddaNonzero;
           if (s->name() == "PCM")
             ++pcmNonzero;
+          if (s->name() == "PWM")
+            ++pwmNonzero;
         }
         mix[0] += v[0];
         mix[1] += v[c > 1 ? 1 : 0];
@@ -200,6 +217,11 @@ struct Session : ares::Platform {
     }
   }
   void start(const std::filesystem::path &file, const std::filesystem::path &disc) {
+    if (const char *value = std::getenv("MDN_POLL_ACCELERATION")) {
+      if (std::strcmp(value, "0") && std::strcmp(value, "1"))
+        throw std::runtime_error("MDN_POLL_ACCELERATION must be 0 or 1");
+      mdn::poll_enabled = std::strcmp(value, "0") != 0;
+    }
     std::ifstream f(file, std::ios::binary);
     if (!f)
       throw std::runtime_error("ROM unreadable");
@@ -207,6 +229,21 @@ struct Session : ares::Platform {
     if (Hash::SHA256(rom).digest() != mdn::rom_sha256())
       throw std::runtime_error("ROM hash differs from prepared module");
     megaCD = std::string(mdn::machine_profile()) == "mega-cd-ntsc-u";
+    mega32X = std::string(mdn::machine_profile()) == "32x-ntsc-u";
+    if (mega32X) {
+      const char *names[] = {"vector.rom", "sh2.boot.mrom", "sh2.boot.srom"};
+      const unsigned sizes[] = {256, 2048, 1024};
+      for (unsigned role = 0; role < 3; ++role) {
+        if (firmware[role].empty() || std::filesystem::file_size(firmware[role]) != sizes[role])
+          throw std::runtime_error("32X requires three original boot ROMs of 256/2048/1024 bytes");
+        std::ifstream input(firmware[role], std::ios::binary);
+        std::vector<unsigned char> data(std::istreambuf_iterator<char>(input), {});
+        if (data.size() != sizes[role] || Hash::SHA256(data).digest() != mdn::firmware_sha256(role))
+          throw std::runtime_error("32X boot ROM hash differs from prepared module");
+        systemPak->append(names[role], std::span<const u8>(data));
+      }
+    } else if (!firmware[0].empty() || !firmware[1].empty() || !firmware[2].empty())
+      throw std::runtime_error("32X boot ROMs require a 32X native module");
     if (!disc.empty() && !megaCD)
       throw std::runtime_error("Disc requires a Mega-CD native module");
     if (megaCD) {
@@ -230,10 +267,14 @@ struct Session : ares::Platform {
       cartPak->setAttribute("title", "Original cartridge");
       cartPak->setAttribute("region", "NTSC-U");
       cartPak->setAttribute("bootable", "true");
+      if (mega32X)
+        cartPak->setAttribute("mega32x", "true");
       cartPak->append("program.rom", std::span<const u8>(rom));
     }
     ares::platform = this;
-    if (!MegaDrive::load(node, megaCD ? "[Sega] Mega CD (NTSC-U)" : "[Sega] Mega Drive (NTSC-U)"))
+    if (!MegaDrive::load(node, megaCD    ? "[Sega] Mega CD (NTSC-U)"
+                               : mega32X ? "[Sega] Mega 32X (NTSC-U)"
+                                         : "[Sega] Mega Drive (NTSC-U)"))
       throw std::runtime_error("machine load failed");
     MegaDrive::option("TMSS", "false");
     if (!disc.empty()) {
@@ -252,9 +293,11 @@ struct Session : ares::Platform {
       MegaDrive::cartridgeSlot.port->allocate();
       MegaDrive::cartridgeSlot.port->connect();
     }
-    MegaDrive::controllerPort1.port->allocate("Control Pad");
+    MegaDrive::controllerPort1.port->allocate(mega32X ? "Fighting Pad" : "Control Pad");
     MegaDrive::controllerPort1.port->connect();
     node->power(false);
+    if (mega32X)
+      host.status("Original 32X | arrows, Z/X/C + A/S/D, Enter, Shift=Mode");
   }
   void saveState() {
     if (!megaCD)
@@ -302,6 +345,32 @@ struct Session : ares::Platform {
       f.write(rgb, 3);
     }
   }
+  std::string sh2StateHash() {
+    if (!mega32X)
+      return "";
+    serializer state;
+    for (auto *c : {&MegaDrive::m32x.shm, &MegaDrive::m32x.shs}) {
+      c->SH2::serialize(state);
+      auto clock = c->clock();
+      state(clock);
+      state(c->cyclesUntilSh2Sync);
+      state(c->cyclesUntilM68kSync);
+      state(c->irq.pwm.active);
+      state(c->irq.pwm.enable);
+      state(c->irq.cmd.active);
+      state(c->irq.cmd.enable);
+      state(c->irq.hint.active);
+      state(c->irq.hint.enable);
+      state(c->irq.vint.active);
+      state(c->irq.vint.enable);
+      state(c->irq.vres.active);
+      state(c->irq.vres.enable);
+    }
+    state(MegaDrive::m32x.sdram);
+    state(MegaDrive::m32x.communication);
+    state(MegaDrive::m32x.vdp.framebufferWait);
+    return Hash::SHA256(std::span<const u8>(state.data(), state.size())).digest().data();
+  }
 };
 int main(int argc, char **argv) {
   try {
@@ -313,6 +382,7 @@ int main(int argc, char **argv) {
     std::filesystem::path stateDirectory;
     std::filesystem::path inputRecording;
     std::filesystem::path disc;
+    std::filesystem::path firmware[3];
     unsigned audioStartFrame = 0;
     for (int i = 3; i < argc; i++) {
       if (std::string(argv[i]) == "--headless")
@@ -330,6 +400,12 @@ int main(int argc, char **argv) {
         inputRecording = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--disc" && i + 1 < argc)
         disc = std::filesystem::u8path(argv[++i]);
+      else if (std::string(argv[i]) == "--firmware-vector" && i + 1 < argc)
+        firmware[0] = std::filesystem::u8path(argv[++i]);
+      else if (std::string(argv[i]) == "--firmware-master" && i + 1 < argc)
+        firmware[1] = std::filesystem::u8path(argv[++i]);
+      else if (std::string(argv[i]) == "--firmware-slave" && i + 1 < argc)
+        firmware[2] = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--audio-start-frame" && i + 1 < argc) {
         std::string value = argv[++i];
         std::size_t consumed;
@@ -344,6 +420,7 @@ int main(int argc, char **argv) {
     mdn::discovery = mdn::prepared.parent_path().parent_path() / "discovery" / mdn::rom_sha256();
     std::filesystem::create_directories(mdn::discovery);
     Session session(headless);
+    std::copy(std::begin(firmware), std::end(firmware), std::begin(session.firmware));
     session.stateDirectory = stateDirectory;
     session.audioStartFrame = audioStartFrame;
     if (!inputRecording.empty())
@@ -358,8 +435,21 @@ int main(int argc, char **argv) {
     auto &h = session.host;
     std::ostringstream result;
     result << "{\"blocked\":" << (mdn::blocked ? "true" : "false") << ",\"frames\":" << h.frames
-           << ",\"m68k_native\":" << mdn::m68k_retired << ",\"z80_native\":" << mdn::z80_retired
-           << ",\"sub68k_native\":" << mdn::sub68k_retired
+           << ",\"recent_fps\":" << h.recent_fps << ",\"m68k_native\":" << mdn::m68k_retired
+           << ",\"z80_native\":" << mdn::z80_retired << ",\"sub68k_native\":" << mdn::sub68k_retired
+           << ",\"sh2_master_native\":" << mdn::shm_retired
+           << ",\"sh2_slave_native\":" << mdn::shs_retired
+           << ",\"sh2_poll_iterations\":" << mdn::poll_iterations
+           << ",\"sh2_cached_poll_instructions\":" << mdn::cached_poll_instructions
+           << ",\"sh2_fused_poll_instructions\":" << mdn::fused_poll_instructions
+           << ",\"sh2_state_sha256\":\"" << session.sh2StateHash() << '"'
+           << ",\"m68k_pc\":" << ((unsigned(MegaDrive::cpu.r.pc) - 4) & 0xffffff)
+           << ",\"sh2_master_pc\":"
+           << (session.mega32X ? unsigned(MegaDrive::m32x.shm.regs.PC) - 4 : 0)
+           << ",\"sh2_slave_pc\":"
+           << (session.mega32X ? unsigned(MegaDrive::m32x.shs.regs.PC) - 4 : 0)
+           << ",\"m32x_video_mode\":" << (session.mega32X ? unsigned(MegaDrive::m32x.vdp.mode) : 0)
+           << ",\"pwm_nonzero\":" << session.pwmNonzero
            << ",\"cdda_nonzero\":" << session.cddaNonzero
            << ",\"audio_capture_start_frame\":" << session.audioStartFrame
            << ",\"captured_audio_frames\":" << session.capturedAudio.size() / 2

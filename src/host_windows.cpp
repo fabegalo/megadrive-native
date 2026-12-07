@@ -20,6 +20,11 @@ struct Host::State {
   std::array<bool, 256> keys{};
   std::array<std::uint64_t, 256> pulseUntil{};
   std::uint64_t frame = 0;
+  std::string title = "megadrive-native | Original | arrows, Z/X/C, Enter";
+  std::chrono::steady_clock::time_point fpsStart = std::chrono::steady_clock::now();
+  std::uint64_t fpsFrame = 0;
+  XINPUT_STATE pad{};
+  bool padConnected = false;
 };
 static LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM p, LPARAM l) {
   auto *s = reinterpret_cast<Host::State *>(GetWindowLongPtrW(w, GWLP_USERDATA));
@@ -101,6 +106,7 @@ bool Host::poll() {
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
+  state->padConnected = XInputGetState(0, &state->pad) == ERROR_SUCCESS;
   return !state->closed;
 }
 bool Host::button(const std::string &name) {
@@ -141,12 +147,27 @@ bool Host::button(const std::string &name) {
     key = VK_RETURN;
     mask = XINPUT_GAMEPAD_START;
   }
+  if (name == "X") {
+    key = 'A';
+    mask = XINPUT_GAMEPAD_Y;
+  }
+  if (name == "Y") {
+    key = 'S';
+    mask = XINPUT_GAMEPAD_LEFT_SHOULDER;
+  }
+  if (name == "Z") {
+    key = 'D';
+    mask = XINPUT_GAMEPAD_RIGHT_SHOULDER;
+  }
+  if (name == "Mode") {
+    key = VK_SHIFT;
+    mask = XINPUT_GAMEPAD_BACK;
+  }
   if (name == "Reset")
     key = VK_F1;
-  XINPUT_STATE pad{};
   return (GetForegroundWindow() == state->window && key &&
           (state->keys[key] || state->frame < state->pulseUntil[key])) ||
-         (XInputGetState(0, &pad) == ERROR_SUCCESS && (pad.Gamepad.wButtons & mask));
+         (state->padConnected && (state->pad.Gamepad.wButtons & mask));
 }
 void Host::video(const std::uint32_t *data, unsigned pitch, unsigned w, unsigned h) {
   width = w;
@@ -158,6 +179,19 @@ void Host::video(const std::uint32_t *data, unsigned pitch, unsigned w, unsigned
         w, pixels.data() + y * w);
   ++frames;
   state->frame = frames;
+  auto now = std::chrono::steady_clock::now();
+  double elapsed = std::chrono::duration<double>(now - state->fpsStart).count();
+  if (elapsed >= 1.0) {
+    recent_fps = (frames - state->fpsFrame) / elapsed;
+    if (!headless) {
+      unsigned tenths = unsigned(recent_fps * 10 + 0.5);
+      auto title = state->title + " | " + std::to_string(tenths / 10) + "." +
+                   std::to_string(tenths % 10) + " fps";
+      SetWindowTextA(state->window, title.c_str());
+    }
+    state->fpsStart = now;
+    state->fpsFrame = frames;
+  }
   if (headless)
     return;
   RECT rc;
@@ -249,8 +283,10 @@ void mdn::replaceFile(const std::filesystem::path &from, const std::filesystem::
 
 void mdn::Host::status(const std::string &text) {
 #ifdef _WIN32
-  if (!headless)
-    SetWindowTextA(state->window, ("megadrive-native | " + text).c_str());
+  if (!headless) {
+    state->title = "megadrive-native | " + text;
+    SetWindowTextA(state->window, state->title.c_str());
+  }
 #else
   (void)text;
 #endif

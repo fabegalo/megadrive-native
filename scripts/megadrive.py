@@ -3,6 +3,20 @@ import argparse,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def sha(data):return hashlib.sha256(data).hexdigest()
 
+def inspect_32x_firmware(directory):
+    directory=pathlib.Path(directory).resolve()
+    result={}
+    for role,size in [('vector',256),('master',2048),('slave',1024)]:
+        matches=[p for p in directory.iterdir() if p.is_file() and p.stat().st_size==size]
+        if len(matches)!=1:raise ValueError(f'32X needs exactly one {role} boot ROM of {size} bytes in {directory}')
+        p=matches[0];data=p.read_bytes()
+        if len(set(data))<2:raise ValueError(f'Invalid blank 32X {role} boot ROM')
+        if role!='vector':
+            pc=int.from_bytes(data[:4],'big')
+            if pc%2 or pc<8 or pc>=size:raise ValueError(f'Invalid 32X {role} reset vector/byte order')
+        result[role]={'path':str(p),'size':size,'sha256':sha(data)}
+    return result
+
 def inspect_disc(path):
     import re
     path=pathlib.Path(path).resolve()
@@ -36,8 +50,10 @@ def inspect(path,profile='md-ntsc-u-no-tmss'):
         pc=int.from_bytes(data[4:8],'big')
         if pc%2 or pc+1>=size:raise ValueError('Invalid BIOS reset vector')
         return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':int.from_bytes(data[:4],'big'),'region_header':'U','header_system':data[256:272].decode('ascii','replace').strip(),'firmware_header':data[288:384].decode('ascii','replace').strip()}
-    if profile!='md-ntsc-u-no-tmss':raise ValueError('Unsupported machine profile')
-    if b'32X' in data[256:272]:raise ValueError('32X needs a SH-2 AOT backend; this profile is not implemented')
+    if profile not in ('md-ntsc-u-no-tmss','32x-ntsc-u'):raise ValueError('Unsupported machine profile')
+    if profile=='32x-ntsc-u':
+        if b'32X' not in data[256:272] or size&(size-1):raise ValueError('32X requires a raw SEGA 32X cartridge with power-of-two size')
+    elif b'32X' in data[256:272]:raise ValueError('32X cartridge requires the 32x-ntsc-u profile and its three original boot ROMs')
     if not data[256:272].startswith(b'SEGA'):raise ValueError('Missing SEGA raw-cartridge header; SMD/archives are not implemented')
     pc=int.from_bytes(data[4:8],'big');sp=int.from_bytes(data[:4],'big')
     if pc%2 or pc+1>=size:raise ValueError('Invalid reset vector')
@@ -57,7 +73,22 @@ def compiler_identity(build):
     value=re.search(r'^CMAKE_CXX_COMPILER:[^=]+=(.+)$',cache,re.M)
     if not value:raise ValueError('Missing configured compiler')
     exe=pathlib.Path(value[1].strip())
-    return {'path':str(exe),'sha256':sha(exe.read_bytes())}
+    result={'path':str(exe),'sha256':sha(exe.read_bytes()),'sdk_include':os.environ.get('INCLUDE',''),'sdk_lib':os.environ.get('LIB','')}
+    result['build_flags']=[line for line in cache.splitlines() if line.startswith(('CMAKE_BUILD_TYPE:','CMAKE_CXX_FLAGS','CMAKE_EXE_LINKER_FLAGS','CMAKE_CXX_COMPILER_TARGET:'))]
+    # Compiler feedback is an input too; changing a profile must invalidate native output.
+    result['profile_inputs']={}
+    for flag in result['build_flags']:
+        for match in re.finditer(r'-fprofile-(?:(?:instr|sample)-)?use=(?:"([^"]+)"|([^\s]+))',flag):
+            p=pathlib.Path(match[1] or match[2]).resolve()
+            if not p.is_file() or p.stat().st_size>256*1024*1024:raise ValueError('Compiler profile must be a file of at most 256 MiB')
+            result['profile_inputs'][str(p)]=sha(p.read_bytes())
+    return result
+def write_compiler_stamp(build,identity):
+    path=build/'mdn-compiler-input.hpp'
+    text='// Native compiler inputs: '+sha(json.dumps(identity,sort_keys=True).encode())+'\n'
+    if not path.exists() or path.read_text()!=text:
+        pending=path.with_suffix('.pending');pending.write_text(text);os.replace(pending,path)
+
 def validate_variants(directory):
     images=list(directory.glob('z80-*.bin'))
     if len(images)>32:raise ValueError('Discovery limit: more than 32 Z80 variants; review before extending')
@@ -75,31 +106,50 @@ def validate_variants(directory):
             import re
             if not re.fullmatch(r'wram-0[0-3]0000-[0-9a-f]{64}',image.stem):raise ValueError('Invalid Word RAM page name')
         if len(data)!=65536 or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured 68000 variant hash/size mismatch')
-def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None):
+    images=list(directory.glob('sdram-*.bin'))+list(directory.glob('shcache-*.bin'))
+    if len(images)>64:raise ValueError('Discovery limit: more than 64 SH-2 RAM variants')
+    for image in images:
+        import re
+        cache=image.stem.startswith('shcache-')
+        if not re.fullmatch(r'shcache-[0-9a-f]{64}' if cache else r'sdram-0[0-3]0000-[0-9a-f]{64}',image.stem):raise ValueError('Invalid SH-2 RAM page name')
+        data=image.read_bytes()
+        if len(data)!=(4096 if cache else 65536) or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured SH-2 variant hash/size mismatch')
+
+def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
     content=inspect(path,profile);build=build.resolve()
-    run([cmake(),'--build',build,'--target','mdn-codegen','--parallel','4'])
+    if (profile=='32x-ntsc-u') != bool(firmware):raise ValueError('32X requires three verified original boot ROMs')
     compiler=compiler_identity(build)
-    compiler['sdk_include']=os.environ.get('INCLUDE','');compiler['sdk_lib']=os.environ.get('LIB','')
-    compiler['build_flags']=[line for line in (build/'CMakeCache.txt').read_text().splitlines() if line.startswith(('CMAKE_BUILD_TYPE:','CMAKE_CXX_FLAGS','CMAKE_EXE_LINKER_FLAGS','CMAKE_CXX_COMPILER_TARGET:'))]
+    write_compiler_stamp(build,compiler)
+    run([cmake(),'--build',build,'--target','mdn-codegen','--parallel','4'])
+    if compiler_identity(build)!=compiler:raise ValueError('Compiler configuration/profile changed during code generation; prepare again')
     files=[ROOT/'CMakeLists.txt',ROOT/'deps.lock.json']+sorted((ROOT/'src').glob('*'))+sorted((ROOT/'scripts').glob('*.py'))
     tools={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in files if p.is_file()}
     discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     validate_variants(discovery)
-    key={'schema':2,'rom_sha256':content['sha256'],'sources':tools,'compiler':compiler,'host':sys.platform+'-'+platform.machine(),'profile':profile,'native_abi':2,'variants':{p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}}
+    key={'schema':2,'rom_sha256':content['sha256'],'sources':tools,'compiler':compiler,'host':sys.platform+'-'+platform.machine(),'profile':profile,'native_abi':3,'variants':{p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}}
     key['disc_sha256']=disc['sha256'] if disc else None
+    key['firmware']={role:{k:e[k] for k in ('size','sha256')} for role,e in firmware.items()} if firmware else None
     directory=ROOT/'.local/aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
     discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')
     if not generator.is_file():raise ValueError('Build mdn-codegen first')
     validate_variants(discovery)
-    ops_file=directory/'m68k-ops.cpp';ops_old=ops_file.read_bytes() if ops_file.exists() else None;ops_stamp=ops_file.stat().st_mtime_ns if ops_file.exists() else None
-    for name,args in [('m68k.cpp',[generator,content['path'],directory,discovery,profile]),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery])]:
+    native_ops={}
+    for name in ('m68k-ops.cpp','sh2-ops.cpp'):
+        p=directory/name
+        if p.exists():native_ops[name]=(p.read_bytes(),p.stat().st_mtime_ns)
+    if firmware:(directory/'firmware.json').write_text(json.dumps(firmware,indent=2))
+    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile]+([firmware['vector']['path']] if firmware else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
+    for name,args in generators:
         f=directory/name;old=f.read_bytes() if f.exists() else None;stamp=f.stat().st_mtime_ns if f.exists() else None
         run(args)
         if old is not None and old==f.read_bytes():os.utime(f,ns=(stamp,stamp))
-    if ops_old is not None and ops_old==ops_file.read_bytes():os.utime(ops_file,ns=(ops_stamp,ops_stamp))
+    for name,(data,stamp) in native_ops.items():
+        p=directory/name
+        if p.read_bytes()==data:os.utime(p,ns=(stamp,stamp))
     if inspect(content['path'],profile)['sha256']!=content['sha256']:raise ValueError('Content changed during preparation')
-    receipt={'key':key,'content':content,'disc':disc,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp']}}
+    if firmware and inspect_32x_firmware(pathlib.Path(firmware['vector']['path']).parent)!=firmware:raise ValueError('32X firmware changed during preparation')
+    receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp']}}
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
     run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix()])
     exe=build/('mdn-machine.exe' if os.name=='nt' else 'mdn-machine')
@@ -109,12 +159,19 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None):
         print('Native output absent from verified ledger or changed: relinking',flush=True)
         exe.unlink()
     run([cmake(),'--build',build,'--target','mdn-machine','--parallel','4'])
+    if compiler_identity(build)!=compiler:raise ValueError('Compiler configuration/profile changed during preparation; prepare again')
+    if any(sha(p.read_bytes())!=tools[str(p.relative_to(ROOT))] for p in files if p.is_file()):raise ValueError('Project sources changed during preparation; prepare again')
+    validate_variants(discovery)
+    if {p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}!=key['variants']:raise ValueError('Discovered programs changed during preparation; prepare again')
+    if inspect(content['path'],profile)['sha256']!=content['sha256']:raise ValueError('Content changed during native compilation')
+    if firmware and inspect_32x_firmware(pathlib.Path(firmware['vector']['path']).parent)!=firmware:raise ValueError('32X firmware changed during native compilation')
     receipt['binary_sha256']=sha(exe.read_bytes());(directory/'receipt.json').write_text(json.dumps(receipt,indent=2))
     staged=build/'native-receipt.pending';staged.write_text(json.dumps({'binary_sha256':receipt['binary_sha256'],'key':key},indent=2));os.replace(staged,ledger)
     return directory,receipt,exe
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['import','prepare','run','play']);parser.add_argument('rom',type=pathlib.Path);parser.add_argument('--build',type=pathlib.Path,default=ROOT/'build');parser.add_argument('--headless',action='store_true');parser.add_argument('--frames',type=int,default=0)
-    parser.add_argument('--profile',choices=['md-ntsc-u-no-tmss','mega-cd-ntsc-u'],default='md-ntsc-u-no-tmss')
+    parser.add_argument('--profile',choices=['md-ntsc-u-no-tmss','mega-cd-ntsc-u','32x-ntsc-u'],default='md-ntsc-u-no-tmss')
+    parser.add_argument('--firmware-dir',type=pathlib.Path,default=ROOT/'content/bios/32x')
     parser.add_argument('--disc',type=pathlib.Path)
     parser.add_argument('--state-dir',type=pathlib.Path)
     parser.add_argument('--input-script',type=pathlib.Path)
@@ -122,19 +179,25 @@ def main():
     a=parser.parse_args()
     if a.disc and a.profile!='mega-cd-ntsc-u':raise ValueError('A disc requires the Mega-CD profile')
     disc=inspect_disc(a.disc) if a.disc else None
+    firmware=inspect_32x_firmware(a.firmware_dir) if a.profile=='32x-ntsc-u' else None
     if a.frames<0 or a.frames>36000:raise ValueError('Frame limit must be 0..36000')
     if not 0<=a.audio_start_frame<=36000:raise ValueError('Audio capture frame must be 0..36000')
     if a.command=='import':
         content=inspect(a.rom,a.profile);directory=ROOT/'.local/catalog';directory.mkdir(parents=True,exist_ok=True);(directory/(content['sha256']+'.json')).write_text(json.dumps(content,indent=2))
         if disc:(directory/(disc['sha256']+'.json')).write_text(json.dumps(disc,indent=2))
+        if firmware:
+            for e in firmware.values():(directory/(e['sha256']+'.json')).write_text(json.dumps(e,indent=2))
         print(json.dumps({'bios':content,'disc':disc} if disc else content,indent=2));return 0
-    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc)
+    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc,firmware)
     print('Prepared:',directory,flush=True)
     if a.disc and inspect_disc(a.disc)!=disc:raise ValueError('Disc changed during preparation')
     if a.command=='prepare':return 0
     if sha(exe.read_bytes())!=receipt['binary_sha256']:raise ValueError('Prepared binary changed')
     if inspect(a.rom,a.profile)['sha256']!=receipt['content']['sha256']:raise ValueError('Content changed before launch')
     args=[exe,a.rom.resolve(),directory]
+    if firmware:
+        if inspect_32x_firmware(a.firmware_dir)!=firmware:raise ValueError('32X firmware changed before launch')
+        for role in ('vector','master','slave'):args+=['--firmware-'+role,firmware[role]['path']]
     if a.disc:
         (directory/'disc-receipt.json').write_text(json.dumps(disc,indent=2))
         args+=['--disc',a.disc.resolve()]

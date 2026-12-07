@@ -3,6 +3,18 @@
 namespace mdn {
 inline constexpr unsigned unmappedCode = ~0u;
 
+inline unsigned m32xCartridgeCode(unsigned pc, bool enabled, bool romVisible, unsigned bank) {
+  if (pc & 1)
+    return unmappedCode;
+  if (pc < 0x400000)
+    return !enabled || romVisible ? pc : unmappedCode;
+  if (enabled && !romVisible && pc >= 0x880000 && pc < 0x900000)
+    return pc & 0x7ffff;
+  if (enabled && !romVisible && pc >= 0x900000 && pc < 0xa00000)
+    return (bank & 3) * 0x100000 + (pc & 0xfffff);
+  return unmappedCode;
+}
+
 // Physical byte offsets follow the pinned provider's md/mcd bus address wiring.
 inline unsigned mainWordCode(unsigned pc, unsigned mode, unsigned owner, unsigned bank) {
   if ((pc & 1) || pc < 0x200000 || pc >= 0x400000)

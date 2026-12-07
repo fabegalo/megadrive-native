@@ -15,11 +15,11 @@
 </div>
 
 > [!IMPORTANT]
-> **Projeto experimental de pesquisa.** Golden Axe, a BIOS original Sega CD USA 1.10 e a primeira fase do Sonic CD USA já rodaram pelo pipeline AOT nativo no Windows x64. Isso **não certifica compatibilidade geral, precisão integral nem campanhas completas**. Outros jogos de CD e 32X continuam pendentes. Nenhuma ROM, BIOS ou firmware é distribuído.
+> **Projeto experimental de pesquisa.** Golden Axe, a BIOS original Sega CD USA 1.10, a primeira fase do Sonic CD USA e a primeira luta do Mortal Kombat II 32X já rodaram pelo pipeline AOT nativo no Windows x64. Isso **não certifica compatibilidade geral, precisão integral nem campanhas completas**. Outros títulos e modelos dependem de validação. Nenhuma ROM, BIOS ou firmware é distribuído.
 
 ## O que é?
 
-O **megadrive-native** executa código original de cartuchos **Sega Mega Drive / Genesis** em PCs, utilizando **recompilação estática antecipada (AOT)** dos processadores Motorola 68000 e Z80 para código nativo.
+O **megadrive-native** executa código original de cartuchos **Sega Mega Drive / Genesis** em PCs, utilizando **recompilação estática antecipada (AOT)** dos processadores Motorola 68000, Z80 e, no 32X, dos dois SH-2 para código nativo.
 
 Um runtime compartilhado mantém memória, barramentos, temporização, DMA, interrupções, VDP, áudio FM/PSG e controles. Não é um port individual para cada jogo. O Mega Drive tradicional **não tem dashboard**: inicia o cartucho. O Mega-CD executa sua **BIOS e interface originais**, sem telas inventadas.
 
@@ -29,12 +29,12 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 
 | Área | Implementação e evidência | Ainda não validado |
 | --- | --- | --- |
-| **Perfil** | Mega Drive base e Mega-CD NTSC-U, sem TMSS; BIOS USA 1.10 validada | PAL, TMSS, modelos e revisões diferentes |
-| **CPU** | 68000 principal, segundo 68000 e Z80 preparados offline; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
-| **Vídeo/áudio** | VDP em software, FM/PSG, PCM e CD-DA usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
+| **Perfil** | Mega Drive base, Mega-CD e 32X NTSC-U, sem TMSS; BIOS USA 1.10 validada | PAL, TMSS, modelos e revisões diferentes |
+| **CPU** | 68000 principal, segundo 68000, Z80 e dois SH-2 preparados offline; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
+| **Vídeo/áudio** | VDP original e adicional do 32X em software, FM/PSG, PCM, CD-DA e PWM usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
 | **Entrada** | Teclado e adaptador Windows XInput | Controle físico e outras plataformas |
 | **Conteúdo** | ROM/BIOS somente leitura, CUE/BINARY, SHA-256, cache AOT e RAM de backup Mega-CD persistente | Saves SRAM/EEPROM dos cartuchos |
-| **Expansões** | BIOS/CD Player/memória originais; Sonic CD USA até Palmtree Panic | Campanha completa, outros CDs, 32X, CD+32X, SVP e arcade |
+| **Expansões** | BIOS/CD Player/memória originais; Sonic CD USA até Palmtree Panic; perfil AOT de cartuchos 32X | Campanha completa, outros CDs/cartuchos, CD+32X, SVP e arcade |
 
 ### Execução verificada
 
@@ -98,39 +98,81 @@ Uma sessão de máquina
 Jogo original executado no PC
 ```
 
-Para os dois 68000 e o Z80, **não há fallback interpretado ou JIT**: endereços ou variantes não preparados causam uma parada explícita. Quando o runtime identifica código novo em RAM, ele pode registrar uma imagem local para **preparação offline posterior**; isso não garante que qualquer jogo será compatível.
+Para os 68000, o Z80 e os dois SH-2, **não há fallback interpretado ou JIT**: endereços ou variantes não preparados causam uma parada explícita. Quando o runtime identifica código novo em RAM, ele pode registrar uma imagem local para **preparação offline posterior**; isso não garante que qualquer jogo será compatível.
 
 ## Compilação e uso
 
-**Ambiente inicial:** Windows x64. Requisitos: Git, CMake 3.24+, Ninja, Clang/clang-cl C++20, Python 3.10+, Windows SDK e bibliotecas MSVC. Inicie um terminal C++ x64 com essas ferramentas configuradas.
+**Ambiente inicial:** Windows x64. Requisitos: Git, CMake 3.24+, Ninja, Clang/clang-cl C++20, Python 3.10+, Windows SDK e bibliotecas MSVC. O Visual Studio 2022 Build Tools com "Desenvolvimento para desktop com C++" e "Ferramentas do C++ Clang para Windows" fornece tudo, exceto Python e Git. Inicie um terminal C++ x64 com essas ferramentas configuradas.
 
 ```powershell
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-cmake --build build --target mdn-codegen mdn-code-memory-tests --parallel 4
+cmake --build build --target mdn-codegen mdn-code-memory-tests mdn-sh2-aot-tests --parallel 4
 ctest --test-dir build --output-on-failure
 
 python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
 python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
 ```
 
-Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador de cartuchos aceita imagens pares de **512 bytes a 4 MiB**, com cabeçalho SEGA; SMD, compactados e 32X ainda não têm suporte de execução nessa interface. Mega-CD usa um perfil próprio.
+Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador de cartuchos aceita imagens pares de **512 bytes a 4 MiB**, com cabeçalho SEGA; SMD e compactados ainda não têm suporte de execução nessa interface. Mega-CD e 32X usam perfis próprios.
 
 ### Organização dos arquivos locais
 
 | Pasta | Conteúdo | Suporte |
 | --- | --- | --- |
 | `content/roms/mega-drive/` | Cartuchos Mega Drive / Genesis | Inicial |
-| `content/roms/32x/` | Cartuchos 32X | Futuro |
+| `content/roms/32x/` | Cartuchos 32X | Perfil experimental `32x-ntsc-u` |
 | `content/discs/mega-cd/<nome do disco>/` | CUE e faixas BINARY correspondentes | CD Player/CD-DA experimental; jogos pendentes |
 | `content/bios/mega-cd/` | BIOS original própria, por região/modelo | USA 1.10 validada |
+| `content/bios/32x/` | BIOS originais 68000, SH-2 master e SH-2 slave | Perfil experimental 32X |
 
 As pastas podem ser criadas após o clone; os originais não são modificados. Resultados compilados e diagnósticos ficam em `.local/` e outras pastas locais ignoradas.
 
 Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
 
 Um `AOT_MISS` retorna código **3**. A imagem de RAM pode ser encontrada em `.local/discovery/<SHA-256 da ROM ou BIOS>/` para preparação offline e nova execução. `last-frame.ppm`, `last-audio.wav` (até 10 s de PCM estéreo a 48 kHz) e `session-result.json` são diagnósticos **locais**, não distribuídos.
+
+### Cartuchos 32X e BIOS originais
+
+Coloque em `content/bios/32x/` uma BIOS original de 256 bytes do 68000,
+uma de 2.048 bytes do SH-2 master e uma de 1.024 bytes do SH-2 slave.
+Os nomes originais podem ser mantidos. O importador recusa arquivos ambíguos,
+apagados ou com vetores inválidos; hashes das três BIOS identificam o módulo AOT
+e são conferidos novamente pela máquina nativa. Nenhuma BIOS substituta é usada.
+
+```powershell
+python scripts/megadrive.py import "content/roms/32x/seu-jogo.32x" --profile 32x-ntsc-u
+python scripts/megadrive.py play "content/roms/32x/seu-jogo.32x" --profile 32x-ntsc-u
+```
+
+O perfil inicial aceita cartuchos brutos SEGA 32X de tamanho potência de dois,
+até 4 MiB. `--firmware-dir` seleciona outra pasta de BIOS. O controle original
+de seis botões usa **setas**, **Z/X/C = A/B/C**, **A/S/D = X/Y/Z**,
+**Shift = Mode** e **Enter = Start**. VDP adicional, PWM, CPUs, barramentos e
+temporização compartilham a mesma sessão. Mega-CD + 32X continua pendente.
+
+Mortal Kombat II Japan/USA iniciou pelas três BIOS originais e chegou à primeira
+luta. O teste de 3.000 quadros terminou sem fallback, com 975.357.848 instruções
+nativas do SH-2 master e 935.817.532 do slave no caso parado. Movimento e ataques
+gravados mudaram imagem e áudio originais; BIOS alterada foi recusada e os
+originais foram preservados. No Ryzen 7 5700X3D de desenvolvimento, os dois testes
+de 3.000 quadros terminaram em 39,3–39,6 segundos, com 68–70 fps recentes no combate
+sem janela. O teste de 3.600 quadros manteve 63,5 fps no intervalo final da luta,
+com os mesmos hashes de CPU/dispositivos, imagem e áudio. A janela do Windows
+mostrou 60,2 fps; o mantenedor confirmou combate perto de 60 fps, áudio e controles
+funcionando. A sessão não tem limite automático de tempo.
+
+A medição usa Clang 22 Release, x86-64-v3, ajuste znver3, contração de ponto
+flutuante desativada e PGO por IR treinado localmente. `-fprofile-generate`
+instrumenta código já traduzido; `llvm-profdata` reúne os dados para uma nova
+compilação offline com `-fprofile-use=...`. Nenhum perfil é distribuído. A
+identidade do compilador e dos dados entra no cache e força recompilação quando
+muda. Campanha completa, gamepad físico e fidelidade integral continuam sem certificação.
+
+```powershell
+python tests/mortal_kombat_ii_smoke.py build/mdn-machine.exe "content/roms/32x/Mortal Kombat II (Japan, USA) (En).32x"
+```
 
 ### BIOS original do Mega-CD
 
@@ -192,7 +234,7 @@ Valida execução nativa real, frames, PCM, recusa de ROM modificada e preserva�
 - Melhorar compilação de blocos AOT, código em RAM, bancos de memória e cache.
 - Implementar saves SRAM/EEPROM e validar controles físicos.
 - **Mega-CD:** ampliar a cobertura do Sonic CD e outros jogos, código cell/dot, bancos e revisões, e precisão de CDD/CDC, PCM/CDDA e temporização.
-- **32X:** dois SH-2, VDP adicional, PWM e sincronização, além do perfil combinado Mega-CD + 32X.
+- **32X:** qualificar outros cartuchos e revisões; o perfil combinado Mega-CD + 32X continua pendente.
 - SVP, revisões regionais, Nomad, CDX, Wondermega, Mega-Tech, Mega Play e outras variantes verificadas.
 - Adaptadores Windows adicionais, Linux x64 e macOS Apple Silicon.
 - Caminho gráfico Native/Enhanced preservando efeitos e o estado único.

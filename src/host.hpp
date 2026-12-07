@@ -18,6 +18,7 @@ struct Host {
   std::vector<std::uint32_t> pixels;
   unsigned width = 0, height = 0;
   std::uint64_t frames = 0, samples = 0, nonzero_audio = 0, input_polls = 0;
+  double recent_fps = 0;
   bool headless = false;
   std::string error;
   struct State;
