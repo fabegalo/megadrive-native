@@ -50,12 +50,17 @@ cd megadrive-native
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
 cmake --build build --target mdn-codegen --parallel 4
 ctest --test-dir build --output-on-failure
-python scripts/megadrive.py import "content/roms/your-game.md"
-python scripts/megadrive.py play "content/roms/your-game.md"
+python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
+python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
 ~~~
 
-Place your own raw .md, .gen or .bin cartridge dumps in **content/roms/**, creating
-that directory after cloning. The initial importer accepts even-sized 512-byte to
+Place your own raw .md, .gen or .bin base cartridge dumps in
+**content/roms/mega-drive/**, creating that directory after cloning.
+Keep 32X cartridges in **content/roms/32x/**, CD images in
+**content/discs/mega-cd/<disc name>/** with their CUE and all referenced tracks
+together, and BIOS files in **content/bios/mega-cd/** grouped by region or model.
+These storage folders do not imply support for the corresponding hardware.
+The initial importer accepts even-sized 512-byte to
 4-MiB raw images with a SEGA header. Archives, SMD, discs and expansion cartridge
 hardware are not currently exposed. Originals are read-only; catalog and AOT
 outputs are stored under ignored .local/ directories.
@@ -79,7 +84,7 @@ blockers; repeated preparation does not guarantee their resolution.
 For an end-to-end regression after preparation (using your own matching ROM):
 
 ~~~powershell
-python tests/native_smoke.py build/mdn-machine.exe "content/roms/your-game.md"
+python tests/native_smoke.py build/mdn-machine.exe "content/roms/mega-drive/your-game.md"
 ~~~
 
 It checks actual native retirement, frames and PCM, rejects a changed ROM and
