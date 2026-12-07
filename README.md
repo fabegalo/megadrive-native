@@ -1,4 +1,20 @@
+<div align="center">
+
+<img src="docs/assets/megadrive-native-banner.svg" alt="megadrive-native — 16-bit code, native future" width="100%" />
+
 # megadrive-native
+
+**16-bit code. Native future.**
+
+[![Experimental](https://img.shields.io/badge/status-experimental-orange)](#current-scope)
+[![Windows x64](https://img.shields.io/badge/evidence-Windows%20x64-2b74b8)](#current-scope)
+[![BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+
+[English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Architecture](docs/architecture.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+</div>
+
+> **Experimental research, not general game compatibility.** Golden Axe has been observed running through offline AOT on Windows x64. Mega-CD and 32X are planned, not implemented. No game, BIOS or firmware is distributed.
 
 Static ahead-of-time recompilation and an integrated hardware runtime for the
 classic Sega Mega Drive / Genesis family. Original code: BSD-3-Clause.
