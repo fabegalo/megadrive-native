@@ -133,6 +133,36 @@ python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
 python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
 ~~~
 
+### Desktop launcher
+
+**megadrive-native** is an optional Qt 6 desktop front end over `scripts/megadrive.py`:
+a sidebar with Home, Library, BIOS, Settings and About, in English or Brazilian
+Portuguese. It links no hardware or AOT code and does not imitate a console menu.
+
+- **Library** references your cartridges (`.md`, `.gen`, `.bin`, `.32x`) and CUE discs
+  in place; originals are only read. Each file is identified by the CLI's own importers,
+  and CUE track files are grouped under their disc. A PNG/JPEG/WebP with the same
+  basename, beside the file or in a `covers/` folder, replaces the generated case art.
+- **BIOS** lists Mega-CD BIOS images and the three 32X boot ROMs. Images the CLI does
+  not accept are shown as unsupported; the US Sega CD Model 1 BIOS is preferred unless
+  you select another.
+- **Prepare / Play** run `megadrive.py prepare|play` with the selected BIOS or 32X folder
+  and the configured build directory (Settings), showing the CLI's stages and output.
+  An unprepared-code stop is reported as such. Play needs Windows x64.
+- The library and settings live in `.local/launcher/`. Removing an entry never deletes files.
+
+With Qt 6.4+ on `CMAKE_PREFIX_PATH`, the project build includes it (`MDN_LAUNCHER=AUTO`,
+the default, skips it without Qt; `ON` requires Qt, `OFF` omits it). It can also be
+built alone; on Windows, windeployqt copies the Qt runtime next to the executable:
+
+~~~sh
+cmake -S launcher -B build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<Qt>/msvc2022_64
+cmake --build build/launcher
+ctest --test-dir build/launcher --output-on-failure
+~~~
+
+The tests import synthetic files only and drive the real window offscreen.
+
 Place your own raw .md, .gen or .bin base cartridge dumps in
 **content/roms/mega-drive/**, creating that directory after cloning.
 Keep 32X cartridges in **content/roms/32x/**, CD images in

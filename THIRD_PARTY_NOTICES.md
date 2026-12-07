@@ -33,3 +33,11 @@ incorporated by megadrive-native.
 
 Generated translations and stopped RAM images derive from the user's content;
 the project license grants no rights to distribute those originals or derivatives.
+
+## Desktop launcher
+
+The optional launcher in launcher/ uses Qt 6 (Core, Gui, Qml, Quick, Quick
+Controls and Svg), The Qt Company and contributors, under the LGPL-3.0. It links
+Qt dynamically and is not built when Qt is absent; Qt is not vendored or fetched.
+A binary package that ships the Qt libraries must include their license texts and
+allow them to be replaced. The launcher's own code and artwork are BSD-3-Clause.

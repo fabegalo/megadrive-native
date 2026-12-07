@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- megadrive-native launcher icon: original artwork, BSD-3-Clause. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24242c"/>
+      <stop offset="1" stop-color="#0a0a0d"/>
+    </linearGradient>
+    <clipPath id="inner"><rect x="28" y="28" width="200" height="200" rx="44"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="62" fill="url(#tile)" stroke="#e3262e" stroke-opacity="0.65" stroke-width="6"/>
+  <g clip-path="url(#inner)" transform="rotate(22 128 128)">
+    <rect x="58" y="44" width="40" height="168" rx="8" fill="#e3262e" opacity="0.55"/>
+    <rect x="108" y="44" width="40" height="168" rx="8" fill="#e3262e"/>
+    <rect x="158" y="44" width="40" height="168" rx="8" fill="#f5c542"/>
+  </g>
+</svg>

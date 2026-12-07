@@ -56,6 +56,13 @@ enable_testing()
 add_executable(mdn-code-memory-tests tests/code_memory_test.cpp)
 add_test(NAME code-memory COMMAND mdn-code-memory-tests)
 add_test(NAME content-contracts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_test.py")
+# Desktop launcher (Qt 6): a front end over scripts/megadrive.py that links no hardware
+# or AOT code. AUTO builds it when Qt is found, so headless builds need no GUI stack.
+set(MDN_LAUNCHER AUTO CACHE STRING "Desktop launcher: AUTO (when Qt 6.4+ is found), ON (require Qt) or OFF")
+set_property(CACHE MDN_LAUNCHER PROPERTY STRINGS AUTO ON OFF)
+if(NOT MDN_LAUNCHER STREQUAL "OFF")
+  add_subdirectory(launcher)
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sh2_codegen.py")
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/sh2_codegen.py" --test-fixture "${CMAKE_CURRENT_BINARY_DIR}/sh2-test" COMMAND_ERROR_IS_FATAL ANY)
 add_executable(mdn-sh2-aot-tests tests/sh2_aot_test.cpp "${CMAKE_CURRENT_BINARY_DIR}/sh2-test/sh2.cpp" "${CMAKE_CURRENT_BINARY_DIR}/sh2-test/sh2-ops.cpp")

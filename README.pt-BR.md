@@ -115,6 +115,36 @@ python scripts/megadrive.py import "content/roms/mega-drive/your-game.md"
 python scripts/megadrive.py play "content/roms/mega-drive/your-game.md"
 ```
 
+### Launcher desktop
+
+**megadrive-native** é um front end desktop opcional em Qt 6 sobre `scripts/megadrive.py`:
+barra lateral com Início, Biblioteca, BIOS, Configurações e Sobre, em inglês ou português
+do Brasil. Não liga código de hardware nem AOT e não imita menu de console.
+
+- **Biblioteca** referencia cartuchos (`.md`, `.gen`, `.bin`, `.32x`) e discos CUE onde
+  estão; os originais são apenas lidos. Cada arquivo é identificado pelos importadores da
+  própria CLI, e as faixas de um CUE ficam agrupadas no disco. Um PNG/JPEG/WebP com o mesmo
+  nome, ao lado do arquivo ou numa pasta `covers/`, substitui a capa gerada.
+- **BIOS** lista as imagens de BIOS do Mega-CD e as três ROMs de boot do 32X. Imagens que a
+  CLI não aceita aparecem como sem suporte; a BIOS americana Sega CD Model 1 é a preferida,
+  a menos que você escolha outra.
+- **Preparar / Jogar** executam `megadrive.py prepare|play` com a BIOS ou a pasta do 32X
+  selecionada e o diretório de build configurado (Configurações), mostrando as etapas e a
+  saída da CLI. Uma parada em código não preparado é informada como tal. Jogar exige Windows x64.
+- A biblioteca e as configurações ficam em `.local/launcher/`. Remover uma entrada nunca apaga arquivos.
+
+Com Qt 6.4+ em `CMAKE_PREFIX_PATH`, o build do projeto o inclui (`MDN_LAUNCHER=AUTO`, o padrão,
+o ignora sem Qt; `ON` exige Qt e `OFF` o omite). Também é possível compilá-lo sozinho; no Windows,
+o windeployqt copia o runtime do Qt para junto do executável:
+
+```sh
+cmake -S launcher -B build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<Qt>/msvc2022_64
+cmake --build build/launcher
+ctest --test-dir build/launcher --output-on-failure
+```
+
+Os testes importam apenas arquivos sintéticos e controlam a janela real em modo offscreen.
+
 Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador de cartuchos aceita imagens pares de **512 bytes a 4 MiB**, com cabeçalho SEGA; SMD e compactados ainda não têm suporte de execução nessa interface. Mega-CD e 32X usam perfis próprios.
 
 ### Organização dos arquivos locais

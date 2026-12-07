@@ -8,7 +8,7 @@ code is BSD-3-Clause. Dependencies imposing noncommercial restrictions are exclu
 
 | Shared logical component | Initial implementation |
 | --- | --- |
-| Management launcher | scripts/megadrive.py CLI import/prepare/run/play |
+| Management launcher | scripts/megadrive.py CLI import/prepare/run/play; optional Qt 6 desktop launcher (launcher/) driving the same CLI with a .local/launcher catalog |
 | Content/catalog | Cartridge/BIOS identity, explicit region/profile, CUE/BINARY track hashes; originals read-only |
 | Preparation/native execution | src/codegen.cpp, scripts/z80_codegen.py, scripts/sh2_codegen.py; generated local native modules |
 | Compatibility hardware/runtime | ISC ares devices, scheduler, buses and semantic helpers; build-local adapters |
@@ -212,3 +212,17 @@ to verify a real missing Z80 program holds the interactive process open.
 --audio-start-frame selects the first frame eligible for the bounded diagnostic
 WAV, so game audio can be captured after BIOS startup. It never suppresses or
 retimes host audio, device clocks or generated samples. Its default remains zero.
+
+## Desktop management frontend
+
+launcher/ is a Qt 6 Quick application (C++20, QML) built when Qt 6.4+ is found
+(MDN_LAUNCHER=AUTO|ON|OFF) or on its own. It links no hardware or AOT code.
+Identification runs launcher/probe.py, which imports scripts/megadrive.py's
+inspect and inspect_disc and prints one JSON record per file without writing.
+Prepare and Play start one CLI process at a time with the selected Mega-CD BIOS
+or 32X boot ROM folder and the configured build directory; stages come from the
+CLI's echoed commands and Ninja progress, and exit code 3 is an unprepared-code
+stop. Cancelling ends the process tree. The library and settings are atomic JSON
+files in .local/launcher. Linux/macOS lack interactive guest adapters, so Play is
+disabled there. Synthetic tests drive the real window offscreen; they qualify the
+launcher only, not game compatibility.
