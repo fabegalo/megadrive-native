@@ -70,7 +70,8 @@ int main(int argc, char **argv) {
     auto out = std::filesystem::u8path(argv[2]);
     std::filesystem::create_directories(out);
     const std::string profile = argc > 4 ? argv[4] : "md-ntsc-u-no-tmss";
-    if (profile != "md-ntsc-u-no-tmss" && profile != "mega-cd-ntsc-u" && profile != "32x-ntsc-u")
+    if (profile != "md-ntsc-u-no-tmss" && profile != "mega-cd-ntsc-u" &&
+        profile != "mega-cd-ntsc-j" && profile != "mega-cd-pal" && profile != "32x-ntsc-u")
       throw std::runtime_error("unsupported machine profile");
     std::vector<unsigned char> vectors;
     if (profile == "32x-ntsc-u") {

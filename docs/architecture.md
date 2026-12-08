@@ -67,6 +67,11 @@ DMA workaround from genrecomp is integrated.
 
 The exposed profiles are non-TMSS NTSC-U base cartridges, experimental Mega-CD and 32X.
 The original USA 1.10 BIOS is qualified for boot, CD Player and memory formatting.
+Mega-CD region is an explicit profile (mega-cd-ntsc-u, mega-cd-ntsc-j, mega-cd-pal) that
+selects the provider's NTSC-U/NTSC-J/PAL console, clocks and frame rate, and accepts only
+Model 1 BIOS images whose header region letter matches. Japan 1.00p and Europe 1.00 are
+qualified headless for the same boot, CD Player, formatting and reload checks; their
+backup RAM lives in a separate per-profile state directory.
 PAL, TMSS boot ROMs and model/revision-specific digital and analog behavior need explicit
 qualification. TecToy PAL-M must not be inferred from a generic PAL 50 Hz profile.
 
@@ -187,7 +192,8 @@ These hashes apply to the stated Golden Axe revision, NTSC-U non-TMSS profile,
 physical-console conformance. The altered-ROM negative control was rejected
 before machine execution and the original file hash remained unchanged.
 
-The USA 1.10 BIOS regression in tests/megacd_smoke.py checks observed original
+The BIOS regression in tests/megacd_smoke.py has one entry per qualified revision
+(USA 1.10, Japan 1.00p, Europe 1.00) with its own recorded menu inputs. It checks observed original
 startup/CD Player/format/reloaded-memory frames against their hashes, native work
 on all three CPUs, and persistence across processes. It uses temporary storage
 and original controller events through the same input nodes. Negative controls

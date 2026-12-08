@@ -101,9 +101,9 @@ def mega_cd_bios(path, data):
     try:
         inspect(path, 'mega-cd-ntsc-u')
     except ValueError as error:
-        if 'NTSC-U' in str(error) and region == 'NTSC-U':  # a US Model 2 / CDX revision
+        if 'header region' in str(error) and region == 'NTSC-U':  # a US Model 2 / CDX revision
             record.update(status='unsupported', reason=dict(code='bios-revision', arg=text(data, 288, 320)))
-        elif 'NTSC-U' in str(error):
+        elif 'header region' in str(error):
             record.update(status='unsupported', reason=dict(code='bios-region', arg=region_names))
         else:  # another system ROM (Wondermega, X'Eye...) the CLI does not accept as a Mega-CD BIOS
             record.update(status='unsupported', reason=dict(code='bios-model', arg=text(data, 288, 320)))

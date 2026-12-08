@@ -28,7 +28,7 @@ generated translation or captured RAM is distributed.
 
 ## Current scope
 
-The exposed profiles are base NTSC-U cartridges, experimental NTSC-U Mega-CD and cartridge 32X,
+The exposed profiles are base NTSC-U cartridges, experimental NTSC-U/NTSC-J/PAL Mega-CD and cartridge 32X,
 without TMSS, on Windows x64. Software VDP, FM/PSG, buses, controllers and timing use pinned ISC-licensed
 [ares](https://github.com/ares-emulator/ares) hardware. The 68000 and Z80 session
 hooks, including the Mega-CD's second 68000 and both 32X SH-2 contexts, use prepared native operations. A missing translation stops explicitly;
@@ -61,6 +61,22 @@ SHA-256 807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a:
   Sonic CD gameplay, every transport command or CD+G.
 - Four Z80 images, one main-RAM image and three program-RAM pages/variants were
   prepared offline after explicit stops. The Z80 RAM mirror is address-guarded too.
+
+Two more original Model 1 BIOS revisions run headless through their own region profiles:
+
+- **Japan 1.00p** (`mega-cd-ntsc-j`), SHA-256
+  923eb9da740f98ab1572085e3d351e2c0982df0906b0b99efb68a9997c94cf8f: original title,
+  CD Player and backup RAM tool; 900 frames retired 7,357,795 main 68000,
+  12,722,558 sub-68000 and 4,896,918 Z80 native instructions.
+- **Europe 1.00** (`mega-cd-pal`, 50 Hz), SHA-256
+  16735df92fcc1d0fc6a1eced244867e95281c5006340926082b74e363e073dc4: original title,
+  CD Player and data storage screen; 750 frames (15 s at 50 Hz, 723,189 stereo samples)
+  retired 9,423,319 main 68000, 10,065,722 sub-68000 and 5,085,615 Z80 native instructions.
+- Each BIOS formatted erased backup RAM through its own menus; a new process reported
+  SEGA_CD_ROM with 125 free blocks. Each needed three Z80 images, one main-RAM image and
+  three program-RAM pages, prepared offline after explicit stops.
+- This is headless evidence only: interactive window, audible sound, physical input,
+  discs and Model 2/CDX revisions of these regions are not qualified.
 
 A full campaign, other commercial titles/BIOS revisions, physical XInput pads and physical-hardware
 pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persistence, native
@@ -207,19 +223,23 @@ python scripts/megadrive.py play "content/bios/mega-cd/usa/your-bios.bin" --prof
 python scripts/megadrive.py play "content/bios/mega-cd/usa/your-bios.bin" --profile mega-cd-ntsc-u --disc "content/discs/mega-cd/your-disc/your-disc.cue"
 ~~~
 
-The qualified UI revision is USA 1.10. Other revisions require their own native
-preparation and behavioral qualification; region selection is explicit. Byte-swapped
+The qualified UI revision is USA 1.10. Japan 1.00p (`--profile mega-cd-ntsc-j`)
+and Europe 1.00 (`--profile mega-cd-pal`) are qualified headless only. Each profile
+accepts only Model 1 BIOS images whose header region matches (U, J or E); Model 2,
+CDX, Wondermega/X'Eye and LaserActive images are rejected. Other revisions require
+their own native preparation and behavioral qualification; region selection is explicit. Byte-swapped
 BIOS images are rejected, and originals are never rewritten. The BIOS's original
 controls apply: Z/X/C opens the 1.10 CD Player (Enter also works with an empty
 tray); select OPTION for memory
 management. F1 drives the console's Reset input. No backup-memory cartridge is
-fabricated. Internal backup RAM lives in **.local/state/mega-cd-ntsc-u/backup.ram**,
+fabricated. Internal backup RAM lives in **.local/state/<profile>/backup.ram**,
 outside disposable AOT caches. New storage starts erased; the BIOS performs
 formatting. Invalid save lengths are rejected, and saves use atomic replacement.
 Use one session per state directory; --state-dir selects an isolated console's storage.
 
 Reproduce original BIOS boot, CD Player frames, formatting, persistence and negative
-controls using your matching firmware and a prepared Mega-CD machine:
+controls using a qualified firmware (USA 1.10, Japan 1.00p or Europe 1.00) and a machine
+prepared with its matching profile:
 
 ~~~powershell
 python tests/megacd_smoke.py build/mdn-machine.exe "content/bios/mega-cd/usa/your-bios.bin"

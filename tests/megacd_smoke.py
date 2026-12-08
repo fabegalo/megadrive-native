@@ -1,13 +1,40 @@
-"""Original USA 1.10 BIOS UI, format and persistent memory; user firmware required."""
+"""Original Mega-CD BIOS UI, format and persistent memory; user firmware required."""
 import argparse, hashlib, json, pathlib, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BIOS_SHA256 = '807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a'
-FRAMES = {
-    'boot': '727b48cbd50bb11369f43d3d63283447ea65f142d78dc6b37ccfe9c292342c48',
-    'player': '2cd9acbaedf9fffc363c1d3f4775bffb99ca951eaa743dadb0da2cde8e036ca5',
-    'format': 'c9ba400578e34f58222fba328a7b73683a81e0bdd49b61ca0ba200ba24e7e4d1',
-    'reload': '51e428b0fd9b7f579902353a8346c69ce615ece383ba9a40012b473f277c3a5b',
+USA_110 = '807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a'
+# Qualified original revisions; each reaches the BIOS's own menus through recorded controller events.
+QUALIFIED = {
+    USA_110: dict(
+        name='USA Model 1 1.10', boot=900, player=(900, '500 505 Start\n'),
+        memory='500 505 Start\n600 605 Down\n650 655 A\n', reload=900,
+        format=(1150, '750 755 A\n800 805 Up\n850 855 A\n900 905 Left\n950 955 A\n'),
+        frames={
+            'boot': '727b48cbd50bb11369f43d3d63283447ea65f142d78dc6b37ccfe9c292342c48',
+            'player': '2cd9acbaedf9fffc363c1d3f4775bffb99ca951eaa743dadb0da2cde8e036ca5',
+            'format': 'c9ba400578e34f58222fba328a7b73683a81e0bdd49b61ca0ba200ba24e7e4d1',
+            'reload': '51e428b0fd9b7f579902353a8346c69ce615ece383ba9a40012b473f277c3a5b',
+        }),
+    '923eb9da740f98ab1572085e3d351e2c0982df0906b0b99efb68a9997c94cf8f': dict(
+        name='Japan Model 1 1.00p', boot=900, player=(900, '500 505 Start\n'),
+        memory='500 505 Start\n600 605 Down\n650 655 A\n', reload=1050,
+        format=(1000, '750 755 A\n800 805 A\n850 855 Left\n900 905 A\n'),
+        frames={
+            'boot': '0d0b694e6381ad94cd2c922179fe0737c74ab9dab236dbd8bab30178f8a575e9',
+            'player': 'a149c8ead5aa893dcb4c06c551e34ccc058fed82371fef4a83162c1e1133a95b',
+            'format': '8837d2bdd7779979b32c0df14463d0c44c32f618eb578e66aa16d049c225e5cb',
+            'reload': 'fd214ae9e69ab5c67ee9742b395b07965c2e6f58151073bd20d241cc9b8ece78',
+        }),
+    '16735df92fcc1d0fc6a1eced244867e95281c5006340926082b74e363e073dc4': dict(
+        name='Europe Model 1 1.00 (50 Hz)', boot=750, player=(750, '400 405 Start\n'),
+        memory='400 405 Start\n500 505 Down\n550 555 A\n', reload=900,
+        format=(1050, '650 655 A\n700 705 Up\n750 755 A\n800 805 Left\n850 855 A\n'),
+        frames={
+            'boot': 'b1bae7ff03e6bc60803aadcfda4b35892739476f3ab1370445e28da96b814493',
+            'player': '36f793585a63a3807070e3b3284e7b94f07d8107ee643cff0b573fd36e1863a8',
+            'format': '173ef5d3090352fbc4a81388ed2ee595149c228a8a266aa2886fcade2bcf7b7e',
+            'reload': '026234600eb2d04281b58c9d3d5da3b95b49d439f9193af93baef371aaa49b08',
+        }),
 }
 
 def digest(path):
@@ -20,7 +47,11 @@ def main():
     parser.add_argument('--disc', type=pathlib.Path, help='Optional original Sonic CD USA CUE for CD-DA validation')
     args = parser.parse_args()
     machine, bios = args.machine.resolve(), args.bios.resolve()
-    assert digest(bios) == BIOS_SHA256, 'This UI regression requires the original USA 1.10 revision'
+    bios_sha256 = digest(bios)
+    assert bios_sha256 in QUALIFIED, 'This UI regression requires a qualified original BIOS revision'
+    spec = QUALIFIED[bios_sha256]
+    FRAMES = spec['frames']
+    assert not args.disc or bios_sha256 == USA_110, 'CD-DA validation uses the USA 1.10 BIOS with Sonic CD USA'
     scratch = ROOT / '.local/validation'
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='megacd-smoke-', dir=scratch) as temporary:
@@ -46,17 +77,17 @@ def main():
             results[name] = {'stats': stats, 'frame_sha256': digest(out / 'last-frame.ppm')}
             if name in FRAMES: assert results[name]['frame_sha256'] == FRAMES[name], results[name]
             return stats
-        boot = run('boot', 900)
+        boot = run('boot', spec['boot'])
         erased = hashlib.sha256(bytes([255]) * 8192).hexdigest()
         assert boot['backup_loaded_sha256'] == boot['backup_sha256'] == erased
-        run('player', 900, '500 505 Start\n')
-        memory = '500 505 Start\n600 605 Down\n650 655 A\n'
-        formatted = run('format', 1150, memory + '750 755 A\n800 805 Up\n850 855 A\n900 905 Left\n950 955 A\n')
+        run('player', *spec['player'])
+        memory = spec['memory']
+        formatted = run('format', spec['format'][0], memory + spec['format'][1])
         backup = state / 'backup.ram'
         assert backup.stat().st_size == 8192
         assert b'SEGA_CD_ROM' in backup.read_bytes(), 'Original BIOS did not initialize memory'
         assert formatted['backup_sha256'] != erased and digest(backup) == formatted['backup_sha256']
-        reloaded = run('reload', 900, memory)
+        reloaded = run('reload', spec['reload'], memory)
         assert reloaded['backup_loaded_sha256'] == reloaded['backup_sha256'] == formatted['backup_sha256']
         if args.disc:
             import importlib.util
@@ -81,7 +112,9 @@ def main():
         negative = subprocess.run([str(machine), str(bios), str(directory), '--headless', '--frames', '1',
                                    '--state-dir', str(corrupt)], capture_output=True, text=True, timeout=10)
         assert negative.returncode == 1 and 'exactly 8192 bytes' in negative.stderr and digest(invalid) == original
-        assert digest(bios) == BIOS_SHA256, 'Original firmware changed'
+        assert digest(bios) == bios_sha256, 'Original firmware changed'
+        unpinned = {n: results[n]['frame_sha256'] for n in ('boot', 'player', 'format', 'reload') if n not in FRAMES}
+        assert not unpinned, f"Unpinned frame hashes for {spec['name']}: {unpinned}"
         print(json.dumps(results))
 
 if __name__ == '__main__':

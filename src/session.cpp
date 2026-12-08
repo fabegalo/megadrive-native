@@ -228,8 +228,9 @@ struct Session : ares::Platform {
     rom.assign(std::istreambuf_iterator<char>(f), {});
     if (Hash::SHA256(rom).digest() != mdn::rom_sha256())
       throw std::runtime_error("ROM hash differs from prepared module");
-    megaCD = std::string(mdn::machine_profile()) == "mega-cd-ntsc-u";
-    mega32X = std::string(mdn::machine_profile()) == "32x-ntsc-u";
+    const std::string profile = mdn::machine_profile();
+    megaCD = profile.starts_with("mega-cd-");
+    mega32X = profile == "32x-ntsc-u";
     if (mega32X) {
       const char *names[] = {"vector.rom", "sh2.boot.mrom", "sh2.boot.srom"};
       const unsigned sizes[] = {256, 2048, 1024};
@@ -272,9 +273,12 @@ struct Session : ares::Platform {
       cartPak->append("program.rom", std::span<const u8>(rom));
     }
     ares::platform = this;
-    if (!MegaDrive::load(node, megaCD    ? "[Sega] Mega CD (NTSC-U)"
-                               : mega32X ? "[Sega] Mega 32X (NTSC-U)"
-                                         : "[Sega] Mega Drive (NTSC-U)"))
+    const char *system = profile == "mega-cd-ntsc-j" ? "[Sega] Mega CD (NTSC-J)"
+                         : profile == "mega-cd-pal"  ? "[Sega] Mega CD (PAL)"
+                         : megaCD                    ? "[Sega] Mega CD (NTSC-U)"
+                         : mega32X                   ? "[Sega] Mega 32X (NTSC-U)"
+                                                     : "[Sega] Mega Drive (NTSC-U)";
+    if (!MegaDrive::load(node, system))
       throw std::runtime_error("machine load failed");
     MegaDrive::option("TMSS", "false");
     if (!disc.empty()) {

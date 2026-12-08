@@ -2,6 +2,8 @@
 import argparse,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def sha(data):return hashlib.sha256(data).hexdigest()
+# Mega-CD console profile -> required BIOS header region; each profile is qualified separately.
+MEGA_CD={'mega-cd-ntsc-u':'U','mega-cd-ntsc-j':'J','mega-cd-pal':'E'}
 
 def inspect_32x_firmware(directory):
     directory=pathlib.Path(directory).resolve()
@@ -43,13 +45,15 @@ def inspect(path,profile='md-ntsc-u-no-tmss'):
     size=path.stat().st_size
     if size<512 or size>4*1024*1024 or size%2:raise ValueError('Only even-sized raw cartridges of 512 bytes..4 MiB are currently supported')
     data=path.read_bytes()
-    if profile=='mega-cd-ntsc-u':
+    if profile in MEGA_CD:
         if size!=131072:raise ValueError('Mega-CD BIOS must be a raw 128 KiB image')
         if not data[256:272].startswith(b'SEGA') or b'BOOT ROM' not in data[288:384]:raise ValueError('Missing Mega-CD boot ROM header; byte-swapped images are not accepted')
-        if data[496:512].strip(b' \x00')!=b'U':raise ValueError('This Mega-CD profile requires an NTSC-U BIOS; other revisions/regions need qualification')
+        if b'MEGA-LD' in data[288:384]:raise ValueError('LaserActive BIOS requires unimplemented LaserActive hardware')
+        region=MEGA_CD[profile];header=data[496:512].strip(b' \x00')
+        if header!=region.encode():raise ValueError(f'Profile {profile} requires a Model 1 BIOS with header region {region}; header {header.decode("ascii","replace")!r} needs another profile or revision qualification')
         pc=int.from_bytes(data[4:8],'big')
         if pc%2 or pc+1>=size:raise ValueError('Invalid BIOS reset vector')
-        return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':int.from_bytes(data[:4],'big'),'region_header':'U','header_system':data[256:272].decode('ascii','replace').strip(),'firmware_header':data[288:384].decode('ascii','replace').strip()}
+        return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':int.from_bytes(data[:4],'big'),'region_header':region,'header_system':data[256:272].decode('ascii','replace').strip(),'firmware_header':data[288:384].decode('ascii','replace').strip()}
     if profile not in ('md-ntsc-u-no-tmss','32x-ntsc-u'):raise ValueError('Unsupported machine profile')
     if profile=='32x-ntsc-u':
         if b'32X' not in data[256:272] or size&(size-1):raise ValueError('32X requires a raw SEGA 32X cartridge with power-of-two size')
@@ -170,14 +174,14 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
     return directory,receipt,exe
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['import','prepare','run','play']);parser.add_argument('rom',type=pathlib.Path);parser.add_argument('--build',type=pathlib.Path,default=ROOT/'build');parser.add_argument('--headless',action='store_true');parser.add_argument('--frames',type=int,default=0)
-    parser.add_argument('--profile',choices=['md-ntsc-u-no-tmss','mega-cd-ntsc-u','32x-ntsc-u'],default='md-ntsc-u-no-tmss')
+    parser.add_argument('--profile',choices=['md-ntsc-u-no-tmss',*MEGA_CD,'32x-ntsc-u'],default='md-ntsc-u-no-tmss')
     parser.add_argument('--firmware-dir',type=pathlib.Path,default=ROOT/'content/bios/32x')
     parser.add_argument('--disc',type=pathlib.Path)
     parser.add_argument('--state-dir',type=pathlib.Path)
     parser.add_argument('--input-script',type=pathlib.Path)
     parser.add_argument('--audio-start-frame',type=int,default=0)
     a=parser.parse_args()
-    if a.disc and a.profile!='mega-cd-ntsc-u':raise ValueError('A disc requires the Mega-CD profile')
+    if a.disc and a.profile not in MEGA_CD:raise ValueError('A disc requires the Mega-CD profile')
     disc=inspect_disc(a.disc) if a.disc else None
     firmware=inspect_32x_firmware(a.firmware_dir) if a.profile=='32x-ntsc-u' else None
     if a.frames<0 or a.frames>36000:raise ValueError('Frame limit must be 0..36000')

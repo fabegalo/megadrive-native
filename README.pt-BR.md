@@ -29,7 +29,7 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 
 | Área | Implementação e evidência | Ainda não validado |
 | --- | --- | --- |
-| **Perfil** | Mega Drive base, Mega-CD e 32X NTSC-U, sem TMSS; BIOS USA 1.10 validada | PAL, TMSS, modelos e revisões diferentes |
+| **Perfil** | Mega Drive base e 32X NTSC-U, Mega-CD NTSC-U/NTSC-J/PAL, sem TMSS; BIOS USA 1.10 validada, Japão 1.00p e Europa 1.00 headless | PAL, TMSS, modelos e revisões diferentes |
 | **CPU** | 68000 principal, segundo 68000, Z80 e dois SH-2 preparados offline; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
 | **Vídeo/áudio** | VDP original e adicional do 32X em software, FM/PSG, PCM, CD-DA e PWM usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
 | **Entrada** | Teclado e adaptador Windows XInput | Controle físico e outras plataformas |
@@ -59,6 +59,17 @@ recarregou os mesmos bytes e mostrou 125 blocos livres. O CD Player reconheceu a
 35 faixas do Sonic CD USA e produziu áudio CD-DA. Isso não certifica a execução do jogo.
 
 SHA-256 da BIOS: `807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a`.
+
+**BIOS originais Model 1 do Japão 1.00p e da Europa 1.00 (somente headless):** cada uma
+roda pelo seu perfil de região. A japonesa (`mega-cd-ntsc-j`, SHA-256
+`923eb9da740f98ab1572085e3d351e2c0982df0906b0b99efb68a9997c94cf8f`) completou 900 frames
+com 7.357.795 instruções nativas do 68000 principal, 12.722.558 do segundo 68000 e
+4.896.918 do Z80. A europeia (`mega-cd-pal`, 50 Hz, SHA-256
+`16735df92fcc1d0fc6a1eced244867e95281c5006340926082b74e363e073dc4`) completou 750 frames
+(15 s de áudio) com 9.423.319, 10.065.722 e 5.085.615 instruções nativas. Título, CD Player
+e tela de memória originais foram observados; cada BIOS formatou a memória pelos próprios
+menus, e outro processo mostrou 125 blocos livres. Janela interativa, som audível, controles
+físicos, discos e revisões Model 2/CDX dessas regiões não foram qualificados.
 
 **Sonic CD USA** iniciou pela mesma BIOS e pelo carregador CDD/CDC original,
 exibiu título, abertura em vídeo e Palmtree Panic. A regressão da primeira fase
@@ -154,7 +165,7 @@ Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`
 | `content/roms/mega-drive/` | Cartuchos Mega Drive / Genesis | Inicial |
 | `content/roms/32x/` | Cartuchos 32X | Perfil experimental `32x-ntsc-u` |
 | `content/discs/mega-cd/<nome do disco>/` | CUE e faixas BINARY correspondentes | CD Player/CD-DA experimental; jogos pendentes |
-| `content/bios/mega-cd/` | BIOS original própria, por região/modelo | USA 1.10 validada |
+| `content/bios/mega-cd/` | BIOS original própria, por região/modelo | USA 1.10 validada; Japão 1.00p e Europa 1.00 headless |
 | `content/bios/32x/` | BIOS originais 68000, SH-2 master e SH-2 slave | Perfil experimental 32X |
 
 As pastas podem ser criadas após o clone; os originais não são modificados. Resultados compilados e diagnósticos ficam em `.local/` e outras pastas locais ignoradas.
@@ -211,10 +222,12 @@ python scripts/megadrive.py play "content/bios/mega-cd/usa/sua-bios.bin" --profi
 python scripts/megadrive.py play "content/bios/mega-cd/usa/sua-bios.bin" --profile mega-cd-ntsc-u --disc "content/discs/mega-cd/seu-disco/seu-disco.cue"
 ```
 
-O perfil aceita BIOS bruta big-endian de 128 KiB NTSC-U; rejeita bytes invertidos e
-regiões incompatíveis. A qualificação atual é da versão USA 1.10. **Z/X/C** abre o
+O perfil aceita BIOS bruta big-endian de 128 KiB Model 1 cuja região do cabeçalho
+corresponda ao perfil (U = `mega-cd-ntsc-u`, J = `mega-cd-ntsc-j`, E = `mega-cd-pal`);
+rejeita bytes invertidos, Model 2/CDX, Wondermega/X'Eye e LaserActive. A qualificação
+completa é da versão USA 1.10; Japão 1.00p e Europa 1.00 estão qualificadas só headless. **Z/X/C** abre o
 CD Player; **Enter** também funciona sem disco. Selecione **OPTION** para memória.
-**F1** aciona Reset. A memória interna fica em `.local/state/mega-cd-ntsc-u/backup.ram`,
+**F1** aciona Reset. A memória interna fica em `.local/state/<perfil>/backup.ram`,
 separada do cache AOT. Começa apagada; a própria BIOS faz a formatação. Saves com
 tamanho incorreto são preservados e recusados; a gravação usa substituição atômica.
 Use uma sessão por diretório de estado; `--state-dir` permite armazenamento isolado.
