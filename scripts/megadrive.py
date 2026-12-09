@@ -1,9 +1,79 @@
 """Read-only import, offline AOT preparation, verified cache and supervised sessions."""
-import argparse,hashlib,json,os,pathlib,platform,subprocess,sys
+import argparse,functools,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def sha(data):return hashlib.sha256(data).hexdigest()
 # Mega-CD console profile -> required BIOS header region; each profile is qualified separately.
 MEGA_CD={'mega-cd-ntsc-u':'U','mega-cd-ntsc-j':'J','mega-cd-pal':'E'}
+# Base cartridge consoles without TMSS; the region (and PAL's 50 Hz clocks) is an explicit choice.
+CARTRIDGE={'md-ntsc-u-no-tmss':'NTSC-U','md-ntsc-j-no-tmss':'NTSC-J','md-pal-no-tmss':'PAL'}
+
+# Serial EEPROM types modeled by the pinned provider's M24C device, with their byte capacity.
+EEPROM_CHIPS={'X24C01':128,'M24C01':128,'M24C02':256,'M24C04':512,'M24C08':1024,'M24C16':2048,'M24C32':4096,'M24C64':8192,'M24C65':8192,'M24C128':16384,'M24C256':32768,'M24C512':65536}
+
+@functools.lru_cache(None)
+def ares_boards(name):
+    """Board facts by ROM hash from the pinned provider's cartridge analyzer (ISC).
+    Its ROM patches/re-wiring are never applied: such boards are reported as unsupported."""
+    import re
+    text=(ROOT/'external/ares/mia/medium'/name).read_text(encoding='utf-8')
+    boards={}
+    for conditions,body in re.findall(r'if\((hash == "[0-9a-f]{64}"(?:\s*\|\|\s*hash == "[0-9a-f]{64}")*)\)\s*\{([^{}]*)\}',text):
+        facts={}
+        for statement in filter(None,(s.strip() for s in re.sub(r'//[^\n]*','',body).split(';'))):
+            if m:=re.fullmatch(r'(ram|eeprom)\.mode = "(\w+)"',statement):facts.setdefault(m[1],{})['mode']=m[2]
+            elif m:=re.fullmatch(r'(ram|eeprom)\.(size|rsda|wsda|wscl) = (\d+)(_KiB)?',statement):facts.setdefault(m[1],{})[m[2]]=int(m[3])*(1024 if m[4] else 1)
+            elif statement=='ram.enable = true':facts.setdefault('ram',{})['enable']=True
+            elif m:=re.fullmatch(r'board = "(\w+)"',statement):facts['board']=m[1]
+            elif statement=='peripherals.jcart = 1':facts['jcart']=True
+            elif re.fullmatch(r'rom\[0x[0-9a-f]+\] = 0x[0-9a-f]+',statement):facts['patch']=True
+            elif statement.startswith(('rom.resize','for(','memory::copy')):facts['rewired']=True
+            else:raise ValueError(f'Unrecognized board fact in pinned ares {name}: {statement}')
+        for h in re.findall(r'[0-9a-f]{64}',conditions):
+            entry=boards.setdefault(h,{})
+            for k,v in facts.items():entry[k]={**entry[k],**v} if isinstance(v,dict) and k in entry else v
+    rewired=[(s,int(n)*1024*1024) for s,n in re.findall(r'if\(serial == "([^"]+)" && rom\.size\(\) >= (\d+)_MiB\)',text)]
+    offsets={(s,int(n)*1024*1024):int(o,16) for s,n,o in re.findall(r'if\(serial == "([^"]+)" && rom\.size\(\) == (\d+)_MiB\) \{\s*offset \+= (0x[0-9a-f]+);',text)}
+    return boards,rewired,offsets
+
+def cartridge_board(data,system):
+    """Cartridge board contract: the Sega standard board (ROM, SSF bank registers, $A130F1 save
+    control) with header-declared SRAM, or provider-catalogued SRAM/EEPROM wiring."""
+    digest=sha(data);name='mega-32x.cpp' if system=='32x' else 'mega-drive.cpp'
+    boards,rewired,offsets=ares_boards(name);facts=boards.get(digest,{})
+    serial=data[0x180:0x18e].decode('latin-1');text=lambda a:' '.join(''.join(c if ' '<=c<='~' else ' ' for c in data[a:a+48].decode('latin-1')).split())
+    if system=='md':
+        if text(0x120)=='Game Genie':raise ValueError('Game Genie is a pass-through device; it is not exposed')
+        if text(0x150)=='Virtua Racing':raise ValueError('Virtua Racing requires the SVP (SSP1601) chip, which still needs native code preparation')
+    if facts.get('board'):raise ValueError(f'The {facts["board"]} cartridge mapper is not implemented')
+    if facts.get('jcart'):raise ValueError('J-Cart controller ports are not implemented')
+    if facts.get('rewired') or any(serial==s and len(data)>=n for s,n in rewired if system=='md'):raise ValueError('This dump needs board-specific ROM address wiring that is not implemented')
+    if facts.get('patch'):raise ValueError('This cartridge relies on unmodeled copy-protection hardware')
+    offset=offsets.get((serial,len(data)),0) if system=='md' else 0
+    ram=None
+    if data[0x1b0+offset:0x1b2+offset]==b'RA':
+        start=int.from_bytes(data[0x1b4+offset:0x1b8+offset],'big');end=int.from_bytes(data[0x1b8+offset:0x1bc+offset],'big')
+        mode={(0,0):'upper',(1,1):'lower',(0,1):'word'}.get((start&1,end&1))
+        if mode:
+            size=(end-start+1) if mode=='word' else (end-start+2)>>1
+            if not 0<size<=65536 or end>=0x400000:raise ValueError(f'Header declares an invalid backup RAM range ${start:06x}-${end:06x}')
+            ram={'mode':mode,'size':size,'address':start&~1,'enable':False}
+    if 'ram' in facts:ram={**(ram or {'address':0x200000,'enable':False}),**facts['ram']}
+    save=None
+    if facts.get('eeprom'):
+        e=facts['eeprom']
+        if e.get('mode') not in EEPROM_CHIPS:raise ValueError(f'EEPROM chip {e.get("mode")} is not modeled by the pinned hardware provider')
+        if e.get('size')!=EEPROM_CHIPS[e['mode']]:raise ValueError('EEPROM capacity disagrees with its chip type in provider data')
+        address=(ram or {}).get('address',0x200000) if system=='md' else 0x200000
+        save={'type':'eeprom','chip':e['mode'],'address':address,'size':e['size'],'rsda':e.get('rsda',0),'wsda':e.get('wsda',0),'wscl':e.get('wscl',0)}
+    elif ram and ram.get('mode') and ram.get('size'):
+        save={'type':'sram','mode':ram['mode'],'address':ram['address'],'size':ram['size'],'enable':bool(ram['enable']) and system=='md'}
+    return {'board':'sega-standard','save':save,'source':'provider catalogue' if digest in boards else 'header'}
+
+def board_descriptor(board):
+    s=board and board['save']
+    if not s:return 'none'
+    if s['type']=='sram':return f"sram:{s['mode']}:{s['address']}:{s['size']}:{int(s['enable'])}"
+    return f"eeprom:{s['chip']}:{s['address']}:{s['size']}:{s['rsda']}:{s['wsda']}:{s['wscl']}"
 
 def inspect_32x_firmware(directory):
     directory=pathlib.Path(directory).resolve()
@@ -43,7 +113,7 @@ def inspect_disc(path):
 def inspect(path,profile='md-ntsc-u-no-tmss'):
     path=pathlib.Path(path).resolve()
     size=path.stat().st_size
-    if size<512 or size>4*1024*1024 or size%2:raise ValueError('Only even-sized raw cartridges of 512 bytes..4 MiB are currently supported')
+    if size<512 or size>8*1024*1024 or size%2:raise ValueError('Only even-sized raw cartridges of 512 bytes..8 MiB are currently supported')
     data=path.read_bytes()
     if profile in MEGA_CD:
         if size!=131072:raise ValueError('Mega-CD BIOS must be a raw 128 KiB image')
@@ -54,15 +124,15 @@ def inspect(path,profile='md-ntsc-u-no-tmss'):
         pc=int.from_bytes(data[4:8],'big')
         if pc%2 or pc+1>=size:raise ValueError('Invalid BIOS reset vector')
         return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':int.from_bytes(data[:4],'big'),'region_header':region,'header_system':data[256:272].decode('ascii','replace').strip(),'firmware_header':data[288:384].decode('ascii','replace').strip()}
-    if profile not in ('md-ntsc-u-no-tmss','32x-ntsc-u'):raise ValueError('Unsupported machine profile')
+    if profile not in (*CARTRIDGE,'32x-ntsc-u'):raise ValueError('Unsupported machine profile')
     if profile=='32x-ntsc-u':
-        if b'32X' not in data[256:272] or size&(size-1):raise ValueError('32X requires a raw SEGA 32X cartridge with power-of-two size')
+        if b'32X' not in data[256:272] or size&(size-1) or size>4*1024*1024:raise ValueError('32X requires a raw SEGA 32X cartridge with power-of-two size of at most 4 MiB')
     elif b'32X' in data[256:272]:raise ValueError('32X cartridge requires the 32x-ntsc-u profile and its three original boot ROMs')
     if not data[256:272].startswith(b'SEGA'):raise ValueError('Missing SEGA raw-cartridge header; SMD/archives are not implemented')
     pc=int.from_bytes(data[4:8],'big');sp=int.from_bytes(data[:4],'big')
     if pc%2 or pc+1>=size:raise ValueError('Invalid reset vector')
     checksum=sum(int.from_bytes(data[i:i+2],'big') for i in range(512,size,2))&65535
-    return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':sp,'region_header':data[496:512].decode('ascii','replace').strip(),'checksum_matches':checksum==int.from_bytes(data[398:400],'big'),'header_system':data[256:272].decode('ascii','replace').strip()}
+    return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':sp,'region_header':data[496:512].decode('ascii','replace').strip(),'checksum_matches':checksum==int.from_bytes(data[398:400],'big'),'header_system':data[256:272].decode('ascii','replace').strip(),'board':cartridge_board(data,'32x' if profile=='32x-ntsc-u' else 'md')}
 def run(args,**kw):
     print('+',subprocess.list2cmdline([str(x) for x in args]),flush=True)
     return subprocess.run([str(x) for x in args],check=True,**kw)
@@ -119,8 +189,10 @@ def validate_variants(directory):
         data=image.read_bytes()
         if len(data)!=(4096 if cache else 65536) or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured SH-2 variant hash/size mismatch')
 
-def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
+def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None):
     content=inspect(path,profile);build=build.resolve()
+    # board: test fixtures only (synthetic ROMs absent from the provider catalogue)
+    if board is not None:content['board']=board
     if (profile=='32x-ntsc-u') != bool(firmware):raise ValueError('32X requires three verified original boot ROMs')
     compiler=compiler_identity(build)
     write_compiler_stamp(build,compiler)
@@ -133,6 +205,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
     key={'schema':2,'rom_sha256':content['sha256'],'sources':tools,'compiler':compiler,'host':sys.platform+'-'+platform.machine(),'profile':profile,'native_abi':3,'variants':{p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}}
     key['disc_sha256']=disc['sha256'] if disc else None
     key['firmware']={role:{k:e[k] for k in ('size','sha256')} for role,e in firmware.items()} if firmware else None
+    key['board']=board_descriptor(content.get('board'))
     directory=ROOT/'.local/aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
     discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')
@@ -143,7 +216,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
         p=directory/name
         if p.exists():native_ops[name]=(p.read_bytes(),p.stat().st_mtime_ns)
     if firmware:(directory/'firmware.json').write_text(json.dumps(firmware,indent=2))
-    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile]+([firmware['vector']['path']] if firmware else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
+    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
     for name,args in generators:
         f=directory/name;old=f.read_bytes() if f.exists() else None;stamp=f.stat().st_mtime_ns if f.exists() else None
         run(args)
@@ -152,6 +225,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
         p=directory/name
         if p.read_bytes()==data:os.utime(p,ns=(stamp,stamp))
     if inspect(content['path'],profile)['sha256']!=content['sha256']:raise ValueError('Content changed during preparation')
+    if board is None and inspect(content['path'],profile).get('board')!=content.get('board'):raise ValueError('Cartridge board identification changed during preparation')
     if firmware and inspect_32x_firmware(pathlib.Path(firmware['vector']['path']).parent)!=firmware:raise ValueError('32X firmware changed during preparation')
     receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp']}}
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
@@ -174,13 +248,17 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None):
     return directory,receipt,exe
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['import','prepare','run','play']);parser.add_argument('rom',type=pathlib.Path);parser.add_argument('--build',type=pathlib.Path,default=ROOT/'build');parser.add_argument('--headless',action='store_true');parser.add_argument('--frames',type=int,default=0)
-    parser.add_argument('--profile',choices=['md-ntsc-u-no-tmss',*MEGA_CD,'32x-ntsc-u'],default='md-ntsc-u-no-tmss')
+    parser.add_argument('--profile',choices=[*CARTRIDGE,*MEGA_CD,'32x-ntsc-u'],default='md-ntsc-u-no-tmss')
     parser.add_argument('--firmware-dir',type=pathlib.Path,default=ROOT/'content/bios/32x')
     parser.add_argument('--disc',type=pathlib.Path)
     parser.add_argument('--state-dir',type=pathlib.Path)
     parser.add_argument('--input-script',type=pathlib.Path)
     parser.add_argument('--audio-start-frame',type=int,default=0)
+    parser.add_argument('--pad',choices=['auto','3','6'],default='auto',help='controller 1: three-button, six-button, or by cartridge header')
+    parser.add_argument('--keymap',default='',help='keyboard bindings as BUTTON=VK[,BUTTON=VK...] (Windows virtual-key codes)')
     a=parser.parse_args()
+    import re
+    if a.keymap and not re.fullmatch(r'(Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode|Reset)=\d{1,3}(,(Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode|Reset)=\d{1,3})*',a.keymap):raise ValueError('Invalid --keymap')
     if a.disc and a.profile not in MEGA_CD:raise ValueError('A disc requires the Mega-CD profile')
     disc=inspect_disc(a.disc) if a.disc else None
     firmware=inspect_32x_firmware(a.firmware_dir) if a.profile=='32x-ntsc-u' else None
@@ -208,6 +286,8 @@ def main():
     if a.state_dir:args+=['--state-dir',a.state_dir.resolve()]
     if a.input_script:args+=['--input-script',a.input_script.resolve()]
     if a.audio_start_frame:args+=['--audio-start-frame',str(a.audio_start_frame)]
+    if a.pad!='auto':args+=['--pad',a.pad]
+    if a.keymap:args+=['--keymap',a.keymap]
     if a.headless:args+=['--headless']
     if a.frames:args+=['--frames',str(a.frames)]
     return subprocess.run([str(x) for x in args],timeout=900 if a.headless else None).returncode

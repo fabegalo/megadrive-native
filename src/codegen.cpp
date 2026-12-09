@@ -60,8 +60,8 @@ int main(int argc, char **argv) {
     if (!in)
       throw std::runtime_error("ROM unreadable");
     d->rom.assign(std::istreambuf_iterator<char>(in), {});
-    if (d->rom.size() < 512 || d->rom.size() > 4 * 1024 * 1024 || d->rom.size() % 2)
-      throw std::runtime_error("expected raw cartridge, 512 bytes..4 MiB, even size");
+    if (d->rom.size() < 512 || d->rom.size() > 8 * 1024 * 1024 || d->rom.size() % 2)
+      throw std::runtime_error("expected raw cartridge, 512 bytes..8 MiB, even size");
     auto word = [&](unsigned p) { return unsigned(d->rom[p] << 8 | d->rom[p + 1]); };
     std::map<unsigned, unsigned> ops;
     // Every aligned ROM address can be an indirect branch target on an MC68000.
@@ -70,14 +70,22 @@ int main(int argc, char **argv) {
     auto out = std::filesystem::u8path(argv[2]);
     std::filesystem::create_directories(out);
     const std::string profile = argc > 4 ? argv[4] : "md-ntsc-u-no-tmss";
-    if (profile != "md-ntsc-u-no-tmss" && profile != "mega-cd-ntsc-u" &&
+    if (profile != "md-ntsc-u-no-tmss" && profile != "md-ntsc-j-no-tmss" &&
+        profile != "md-pal-no-tmss" && profile != "mega-cd-ntsc-u" &&
         profile != "mega-cd-ntsc-j" && profile != "mega-cd-pal" && profile != "32x-ntsc-u")
       throw std::runtime_error("unsupported machine profile");
+    // Cartridge save wiring travels with the module: "none", "sram:mode:address:size:enable"
+    // or "eeprom:chip:address:size:rsda:wsda:wscl" (validated again by the session).
+    const std::string board = argc > 5 ? argv[5] : "none";
+    if (board.find_first_not_of("abcdefghijklmnopqrstuvwxyzACMX0123456789:") != std::string::npos ||
+        !(board == "none" || board.starts_with("sram:") || board.starts_with("eeprom:")) ||
+        (profile.starts_with("mega-cd-") && board != "none"))
+      throw std::runtime_error("invalid cartridge board descriptor");
     std::vector<unsigned char> vectors;
     if (profile == "32x-ntsc-u") {
-      if (argc != 6)
+      if (argc != 7)
         throw std::runtime_error("32X requires original vector ROM");
-      std::ifstream input(std::filesystem::u8path(argv[5]), std::ios::binary);
+      std::ifstream input(std::filesystem::u8path(argv[6]), std::ios::binary);
       vectors.assign(std::istreambuf_iterator<char>(input), {});
       if (vectors.size() != 256)
         throw std::runtime_error("32X vector ROM must be 256 bytes");
@@ -187,12 +195,16 @@ int main(int argc, char **argv) {
              "nullptr;}\n";
     }
     cpp << "const char* mdn::machine_profile(){return \"" << profile << "\";}\n";
+    cpp << "const char* mdn::cartridge_board(){return \"" << board << "\";}\n";
     cpp << "const char* mdn::rom_sha256(){return \"" << nall::Hash::SHA256(d->rom).digest().data()
         << "\";}\nvoid "
            "mdn::step_m68k(){if(cpu.r.stop){cpu.wait(1);return;}unsigned "
            "pc=(cpu.r.pc-4)&0xffffff;if(pc&1)mdn::missing(\"68000\",pc);const "
            "Entry* e=nullptr;unsigned address=pc;"
            "if(MegaCD() && pc<0x400000)address=pc&~0x1c0000;"
+           // Base cartridges: the live board decodes banks and save memory before the guard.
+           "if(!MegaCD() && !Mega32X())address=pc<0x400000 && cartridge.board ? "
+           "unsigned(cartridge.board->codeOffset(pc)) : unmappedCode;"
            "if(Mega32X()){"
            "address=m32xCartridgeCode(pc,m32x.io.adapterEnable,m32x.dreq.vram,m32x.io.romBank);"
            "if(m32x.io.adapterEnable && pc<0x100)e=&vectorEntries[pc/2];}"

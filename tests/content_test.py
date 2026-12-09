@@ -53,6 +53,9 @@ class ContentTests(unittest.TestCase):
             d=pathlib.Path(tmp);p=d/'test.32x';b=bytearray(1024);b[256:264]=b'SEGA 32X';b[4:8]=(512).to_bytes(4,'big');p.write_bytes(b)
             pipeline.inspect(p,'32x-ntsc-u')
             with self.assertRaisesRegex(ValueError,'32x-ntsc-u'):pipeline.inspect(p)
+            with self.assertRaisesRegex(ValueError,'32x-ntsc-u'):pipeline.inspect(p,'md-pal-no-tmss')
+            b[256:264]=b'SEGA MEG';p.write_bytes(b)
+            for profile in pipeline.CARTRIDGE:self.assertEqual(pipeline.inspect(p,profile)['sha256'],pipeline.sha(b))
             data=bytes(65536);ram=d/('sdram-030000-'+pipeline.sha(data)+'.bin');ram.write_bytes(data);pipeline.validate_variants(d)
             ram.write_bytes(bytes([1])+data[1:])
             with self.assertRaisesRegex(ValueError,'SH-2 variant'):pipeline.validate_variants(d)
@@ -115,4 +118,23 @@ class ContentTests(unittest.TestCase):
             p=d/('wram-030000-'+pipeline.sha(b)+'.bin');p.write_bytes(b);pipeline.validate_variants(d)
             p.rename(d/('wram-040000-'+pipeline.sha(b)+'.bin'))
             with self.assertRaisesRegex(ValueError,'Word RAM'):pipeline.validate_variants(d)
+    def test_cartridge_save_board(self):
+        b=bytearray(4096);b[256:260]=b'SEGA';b[4:8]=(512).to_bytes(4,'big')
+        board=lambda:pipeline.cartridge_board(bytes(b),'md')
+        self.assertEqual(board()['save'],None)
+        for start,end,expected in [(0x200001,0x203fff,('lower',8192)),(0x200000,0x203ffe,('upper',8192)),(0x200000,0x20ffff,('word',65536))]:
+            b[0x1b0:0x1bc]=b'RA\xf8\x20'+start.to_bytes(4,'big')+end.to_bytes(4,'big')
+            s=board()['save'];self.assertEqual((s['type'],s['mode'],s['size'],s['address']),('sram',*expected,0x200000))
+        b[0x1b4:0x1bc]=(0x200001).to_bytes(4,'big')+(0x200000).to_bytes(4,'big')
+        self.assertEqual(board()['save'],None)  # odd start, even end decodes no RAM, as on the provider
+        b[0x1b4:0x1bc]=(0x200000).to_bytes(4,'big')+(0x400000).to_bytes(4,'big')
+        with self.assertRaisesRegex(ValueError,'invalid backup RAM'):board()
+        b[0x150:0x15d]=b'Virtua Racing';b[0x1b0:0x1b2]=b'  '
+        with self.assertRaisesRegex(ValueError,'SVP'):board()
+        boards,rewired,offsets=pipeline.ares_boards('mega-drive.cpp')
+        facts=[v for v in boards.values()]
+        self.assertEqual(sum('eeprom' in v for v in facts),37);self.assertEqual(sum(v.get('board')=='REALTEC' for v in facts),4)
+        self.assertIn(('GM MK-1563 -00',4*1024*1024),offsets)
+        self.assertEqual(pipeline.board_descriptor({'save':{'type':'eeprom','chip':'X24C01','address':0x200000,'size':128,'rsda':7,'wsda':7,'wscl':6}}),'eeprom:X24C01:2097152:128:7:7:6')
+        self.assertEqual(pipeline.ares_boards('mega-32x.cpp')[0]['7f7e1059671a99405e3782cd9b4e5d4025ee4bb122a89357b95b0fcac512f74f']['eeprom']['mode'],'M24C04')
 if __name__=='__main__':unittest.main()

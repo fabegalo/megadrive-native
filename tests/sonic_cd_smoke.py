@@ -58,14 +58,17 @@ def main():
         # Formatting is performed by the original BIOS in private erased memory.
         run('format', 1150, '500 505 Start\n600 605 Down\n650 655 A\n750 755 A\n800 805 Up\n850 855 A\n900 905 Left\n950 955 A\n', mounted=False)
         backup = state / 'backup.ram'
-        initial_backup = backup.read_bytes()
+        record = state / 'backup.ram.meta'
+        initial_backup, initial_record = backup.read_bytes(), record.read_bytes()
+        def restore():  # the data and its integrity record are one save
+            backup.write_bytes(initial_backup); record.write_bytes(initial_record)
         assert len(initial_backup) == 8192 and b'SEGA_CD_ROM' in initial_backup
         title = run('title', 2000, '500 505 Start\n', audio_start=1500)
         assert title['cdda_nonzero'] > 10000 and results['title']['audio_peak'] > 100
         start = '500 505 Start\n1800 1805 Start\n1900 1905 Start\n'
-        backup.write_bytes(initial_backup)
+        restore()
         idle = run('idle', 3600, start, audio_start=3000)
-        backup.write_bytes(initial_backup)
+        restore()
         moved = run('right_jump', 3600, start + '3200 3280 Right\n3260 3265 A\n', audio_start=3000)
         for name in ['idle', 'right_jump']:
             assert results[name]['stats']['cdda_nonzero'] > 10000

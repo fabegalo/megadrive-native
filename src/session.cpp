@@ -115,6 +115,62 @@ template <class Memory> void capturePage(const char *kind, unsigned address, con
   for (;;)
     MegaDrive::scheduler.exit(Event::Shutdown);
 }
+// Raw save bytes plus a sidecar naming their owner and the current/previous hashes. The sidecar
+// is replaced first, so an interrupted save still leaves a pair that verifies.
+struct SaveStore {
+  std::filesystem::path path;
+  std::string owner, onDisk, loadedHash;
+  static std::string hash(std::span<const u8> bytes) { return Hash::SHA256(bytes).digest().data(); }
+  std::filesystem::path meta() const { return std::filesystem::path(path).concat(".meta"); }
+  std::vector<unsigned char> load(std::size_t size) {
+    std::vector<unsigned char> bytes(size, 0xff);
+    bool present = std::filesystem::exists(path);
+    if (present) {
+      if (std::filesystem::file_size(path) != size)
+        throw std::runtime_error(path.filename().string() + " must have exactly " +
+                                 std::to_string(size) + " bytes; original preserved");
+      std::ifstream f(path, std::ios::binary);
+      if (!f.read((char *)bytes.data(), size))
+        throw std::runtime_error(path.filename().string() + " unreadable");
+    }
+    if (std::filesystem::exists(meta())) {
+      std::ifstream f(meta());
+      std::string tag, version, key, value, expected, previous, who;
+      if (std::filesystem::file_size(meta()) > 1024 || !(f >> tag >> version) || tag != "mdn-save" ||
+          version != "1")
+        throw std::runtime_error("Unrecognized save integrity record " + meta().string());
+      while (f >> key >> value)
+        (key == "owner" ? who : key == "sha256" ? expected : key == "previous" ? previous : tag) = value;
+      if (who != owner)
+        throw std::runtime_error(path.filename().string() +
+                                 " belongs to other content; original preserved");
+      auto actual = hash(bytes);
+      if (present ? actual != expected && actual != previous : previous != "-")
+        throw std::runtime_error(path.filename().string() +
+                                 " failed its integrity check; original preserved");
+    }
+    onDisk = present ? hash(bytes) : "";
+    loadedHash = hash(bytes);
+    return bytes;
+  }
+  // Returns the stored hash; identical contents are not rewritten.
+  std::string store(std::span<const u8> bytes) {
+    auto value = hash(bytes);
+    if (value == onDisk)
+      return value;
+    std::filesystem::create_directories(path.parent_path());
+    auto data = std::filesystem::path(path).concat(".pending");
+    auto record = std::filesystem::path(meta()).concat(".pending");
+    writeDurably(data, bytes.data(), bytes.size());
+    auto text = "mdn-save 1\nowner " + owner + "\nsha256 " + value + "\nprevious " +
+                (onDisk.empty() ? "-" : onDisk) + "\n";
+    writeDurably(record, text.data(), text.size());
+    replaceFile(record, meta());
+    replaceFile(data, path);
+    onDisk = value;
+    return value;
+  }
+};
 } // namespace mdn
 struct Session : ares::Platform {
   mdn::Host host;
@@ -131,12 +187,16 @@ struct Session : ares::Platform {
   std::filesystem::path firmware[3];
   std::filesystem::path stateDirectory;
   std::string backupLoadedHash, backupHash;
+  mdn::SaveStore save;
+  std::string saveKind = "none", saveName;
+  std::shared_ptr<vfs::directory> savePak;
   std::uint64_t cddaNonzero = 0, pcmNonzero = 0, pwmNonzero = 0;
   struct Press {
     unsigned first, last;
     std::string button;
   };
   std::vector<Press> recordedInput;
+  std::string pad = "auto";
   explicit Session(bool h) : host(h) {}
   auto pak(Node::Object n) -> std::shared_ptr<vfs::directory> override {
     if (n->name() == "Mega CD Disc")
@@ -253,31 +313,33 @@ struct Session : ares::Platform {
         stateDirectory =
             mdn::prepared.parent_path().parent_path() / "state" / mdn::machine_profile();
       std::filesystem::create_directories(stateDirectory);
-      auto backup = stateDirectory / "backup.ram";
-      std::vector<unsigned char> bytes(8192, 0xff);
-      if (std::filesystem::exists(backup)) {
-        if (std::filesystem::file_size(backup) != bytes.size())
-          throw std::runtime_error("Backup RAM must have exactly 8192 bytes; original preserved");
-        std::ifstream state(backup, std::ios::binary);
-        if (!state.read((char *)bytes.data(), bytes.size()))
-          throw std::runtime_error("Backup RAM unreadable");
-      }
-      backupLoadedHash = Hash::SHA256(bytes).digest().data();
+      save.path = stateDirectory / "backup.ram";
+      save.owner = profile;
+      auto bytes = save.load(8192);
+      backupLoadedHash = save.loadedHash;
+      saveKind = "mega-cd-backup-ram";
+      saveName = "backup.ram";
+      savePak = systemPak;
       systemPak->append("backup.ram", std::span<const u8>(bytes));
     } else {
       cartPak->setAttribute("title", "Original cartridge");
-      cartPak->setAttribute("region", "NTSC-U");
+      cartPak->setAttribute("region", profile == "md-ntsc-j-no-tmss" ? "NTSC-J"
+                                      : profile == "md-pal-no-tmss"  ? "PAL"
+                                                                     : "NTSC-U");
       cartPak->setAttribute("bootable", "true");
       if (mega32X)
         cartPak->setAttribute("mega32x", "true");
       cartPak->append("program.rom", std::span<const u8>(rom));
+      loadCartridgeSave();
     }
     ares::platform = this;
     const char *system = profile == "mega-cd-ntsc-j" ? "[Sega] Mega CD (NTSC-J)"
                          : profile == "mega-cd-pal"  ? "[Sega] Mega CD (PAL)"
                          : megaCD                    ? "[Sega] Mega CD (NTSC-U)"
                          : mega32X                   ? "[Sega] Mega 32X (NTSC-U)"
-                                                     : "[Sega] Mega Drive (NTSC-U)";
+                         : profile == "md-ntsc-j-no-tmss" ? "[Sega] Mega Drive (NTSC-J)"
+                         : profile == "md-pal-no-tmss"    ? "[Sega] Mega Drive (PAL)"
+                                                          : "[Sega] Mega Drive (NTSC-U)";
     if (!MegaDrive::load(node, system))
       throw std::runtime_error("machine load failed");
     MegaDrive::option("TMSS", "false");
@@ -297,26 +359,66 @@ struct Session : ares::Platform {
       MegaDrive::cartridgeSlot.port->allocate();
       MegaDrive::cartridgeSlot.port->connect();
     }
-    MegaDrive::controllerPort1.port->allocate(mega32X ? "Fighting Pad" : "Control Pad");
+    // The six-button Fighting Pad by choice, or when the cartridge header lists device '6'.
+    bool six = pad == "6" || (pad == "auto" && (mega32X || (!megaCD && rom.size() >= 0x1a0 &&
+                                                            std::find(rom.begin() + 0x190, rom.begin() + 0x1a0,
+                                                                      '6') != rom.begin() + 0x1a0)));
+    MegaDrive::controllerPort1.port->allocate(six ? "Fighting Pad" : "Control Pad");
     MegaDrive::controllerPort1.port->connect();
     node->power(false);
-    if (mega32X)
-      host.status("Original 32X | arrows, Z/X/C + A/S/D, Enter, Shift=Mode");
+    if (six)
+      host.status(std::string(mega32X ? "Original 32X" : "Original") + " | six-button pad");
   }
+  // Board wiring comes from the prepared module, never from the command line.
+  void loadCartridgeSave() {
+    std::vector<std::string> f;
+    std::istringstream in(mdn::cartridge_board());
+    for (std::string part; std::getline(in, part, ':');)
+      f.push_back(part);
+    if (f.size() == 1 && f[0] == "none")
+      return;
+    bool sram = !f.empty() && f[0] == "sram";
+    auto number = [&](unsigned i, unsigned limit) {
+      std::size_t used = 0;
+      auto v = std::stoul(f[i], &used);
+      if (used != f[i].size() || v > limit)
+        throw std::runtime_error("Invalid cartridge board descriptor");
+      return (unsigned)v;
+    };
+    if (sram ? f.size() != 5 || (f[1] != "upper" && f[1] != "lower" && f[1] != "word") ||
+                   (f[4] != "0" && f[4] != "1")
+             : f.size() != 7 || f[0] != "eeprom")
+      throw std::runtime_error("Invalid cartridge board descriptor");
+    unsigned address = number(2, 0x3fffff), size = number(3, 65536);
+    if (!size)
+      throw std::runtime_error("Invalid cartridge board descriptor");
+    if (stateDirectory.empty())
+      stateDirectory = mdn::prepared.parent_path().parent_path() / "state" / "cartridge" /
+                       mdn::rom_sha256();
+    saveKind = sram ? "sram" : "eeprom";
+    saveName = sram ? "save.ram" : "save.eeprom";
+    save.path = stateDirectory / saveName;
+    save.owner = mdn::rom_sha256();
+    auto bytes = save.load(size);
+    backupLoadedHash = save.loadedHash;
+    savePak = cartPak;
+    cartPak->append(saveName.c_str(), std::span<const u8>(bytes));
+    auto file = cartPak->read(saveName.c_str());
+    file->setAttribute("mode", f[1].c_str());
+    file->setAttribute("address", address);
+    if (sram)
+      file->setAttribute("enable", f[4] == "1");
+    else
+      for (unsigned i = 4; i < 7; ++i)
+        file->setAttribute(i == 4 ? "rsda" : i == 5 ? "wsda" : "wscl", number(i, 15));
+  }
+  // Battery memory persists at normal shutdown, AOT stops and periodically while running.
   void saveState() {
-    if (!megaCD)
+    if (!savePak)
       return;
     node->save();
-    auto bytes = systemPak->read("backup.ram");
-    backupHash = Hash::SHA256(std::span<const u8>(bytes->data(), bytes->size())).digest().data();
-    auto path = stateDirectory / "backup.ram", pending = stateDirectory / "backup.pending";
-    std::ofstream f(pending, std::ios::binary | std::ios::trunc);
-    f.write((const char *)bytes->data(), bytes->size());
-    f.flush();
-    if (!f)
-      throw std::runtime_error("Backup RAM write failed");
-    f.close();
-    mdn::replaceFile(pending, path);
+    auto bytes = savePak->read(saveName.c_str());
+    backupHash = save.store(std::span<const u8>(bytes->data(), bytes->size()));
   }
   void saveAudio() {
     std::ofstream f(mdn::prepared / "last-audio.wav", std::ios::binary);
@@ -385,6 +487,7 @@ int main(int argc, char **argv) {
     unsigned limit = 0;
     std::filesystem::path stateDirectory;
     std::filesystem::path inputRecording;
+    std::string pad = "auto", keymap;
     std::filesystem::path disc;
     std::filesystem::path firmware[3];
     unsigned audioStartFrame = 0;
@@ -400,7 +503,13 @@ int main(int argc, char **argv) {
         limit = (unsigned)frames;
       } else if (std::string(argv[i]) == "--state-dir" && i + 1 < argc)
         stateDirectory = std::filesystem::u8path(argv[++i]);
-      else if (std::string(argv[i]) == "--input-script" && i + 1 < argc)
+      else if (std::string(argv[i]) == "--pad" && i + 1 < argc) {
+        pad = argv[++i];
+        if (pad != "auto" && pad != "3" && pad != "6")
+          throw std::runtime_error("--pad must be auto, 3 or 6");
+      } else if (std::string(argv[i]) == "--keymap" && i + 1 < argc) {
+        keymap = argv[++i];
+      } else if (std::string(argv[i]) == "--input-script" && i + 1 < argc)
         inputRecording = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--disc" && i + 1 < argc)
         disc = std::filesystem::u8path(argv[++i]);
@@ -424,6 +533,20 @@ int main(int argc, char **argv) {
     mdn::discovery = mdn::prepared.parent_path().parent_path() / "discovery" / mdn::rom_sha256();
     std::filesystem::create_directories(mdn::discovery);
     Session session(headless);
+    session.pad = pad;
+    // BUTTON=VK pairs separated by commas; unknown buttons and codes are rejected.
+    std::istringstream bindings(keymap);
+    for (std::string pair; std::getline(bindings, pair, ',');) {
+      auto at = pair.find('=');
+      std::size_t used = 0;
+      int code = 0;
+      if (at != std::string::npos && at + 1 < pair.size() && std::isdigit((unsigned char)pair[at + 1]))
+        code = std::stoi(pair.substr(at + 1), &used);
+      if (!code || !session.host.keys.contains(pair.substr(0, at)) || used != pair.size() - at - 1 ||
+          code > 254)
+        throw std::runtime_error("Invalid --keymap entry: " + pair);
+      session.host.keys[pair.substr(0, at)] = code;
+    }
     std::copy(std::begin(firmware), std::end(firmware), std::begin(session.firmware));
     session.stateDirectory = stateDirectory;
     session.audioStartFrame = audioStartFrame;
@@ -431,8 +554,11 @@ int main(int argc, char **argv) {
       session.loadInput(inputRecording);
     session.start(std::filesystem::u8path(argv[1]), disc);
     auto start = std::chrono::steady_clock::now();
-    while (!mdn::blocked && session.host.poll() && (!limit || session.host.frames < limit))
+    while (!mdn::blocked && session.host.poll() && (!limit || session.host.frames < limit)) {
       session.node->run();
+      if (session.host.frames % 60 == 0)
+        session.saveState();
+    }
     session.saveFrame();
     session.saveAudio();
     session.saveState();
@@ -457,7 +583,8 @@ int main(int argc, char **argv) {
            << ",\"cdda_nonzero\":" << session.cddaNonzero
            << ",\"audio_capture_start_frame\":" << session.audioStartFrame
            << ",\"captured_audio_frames\":" << session.capturedAudio.size() / 2
-           << ",\"pcm_nonzero\":" << session.pcmNonzero << ",\"backup_loaded_sha256\":\""
+           << ",\"pcm_nonzero\":" << session.pcmNonzero << ",\"save_kind\":\"" << session.saveKind
+           << "\",\"backup_loaded_sha256\":\""
            << session.backupLoadedHash << "\",\"backup_sha256\":\"" << session.backupHash << '"'
            << ",\"audio_samples\":" << h.samples << ",\"nonzero_audio\":" << h.nonzero_audio
            << ",\"input_polls\":" << h.input_polls << ",\"elapsed_ms\":"

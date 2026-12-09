@@ -168,6 +168,38 @@ for name in ('bus-internal','io-internal','io-external','pwm','serialization'):
 put('32x-debugger.inc',read('ares/md/m32x/debugger.cpp').replace('auto M32X::SH7604::Debugger::instruction(', '[[gnu::always_inline]] auto M32X::SH7604::Debugger::instruction('),'ares/md/m32x/debugger.cpp')
 s=s.replace('#include "'+(a/'ares/md/m32x/debugger.cpp').as_posix()+'"','#include "32x-debugger.inc"')
 put('m32x.cpp','#include "aot.hpp"\n'+s,'ares/md/m32x/m32x.cpp')
+# Native ROM dispatch asks the cartridge board which immutable ROM byte a CPU address shows,
+# following its live bank/SRAM/EEPROM decoding; the default is an explicit unmapped stop.
+board=read('ares/md/cartridge/board/board.hpp')
+anchor='  virtual auto serialize(serializer&) -> void {}\n'
+if board.count(anchor)!=1: raise SystemExit('unexpected cartridge board interface')
+put('cartridge-board.hpp',board.replace(anchor,anchor+'  virtual auto codeOffset(n24 address) const -> u32 { return ~0u; }\n'),'ares/md/cartridge/board/board.hpp')
+header=includes(read('ares/md/cartridge/cartridge.hpp'),'ares/md/cartridge')
+if header.count('#include "'+(a/'ares/md/cartridge/board/board.hpp').as_posix()+'"')!=1: raise SystemExit('unexpected cartridge header')
+put('md/cartridge/cartridge.hpp',header.replace('#include "'+(a/'ares/md/cartridge/board/board.hpp').as_posix()+'"','#include "cartridge-board.hpp"'),'ares/md/cartridge/cartridge.hpp')
+standard=read('ares/md/cartridge/board/standard.cpp')
+anchor='  auto readIO(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {'
+if standard.count(anchor)!=1 or standard.count('    if(bank > 0x3f) return data;\n\n    n25 offset = bank << 19 | (n19)address;')!=1: raise SystemExit('unexpected standard board decoding')
+put('cartridge-standard.inc',standard.replace(anchor,'''  //mirrors read(): ROM is visible only where neither save memory nor open bus is decoded
+  auto codeOffset(n24 address) const -> u32 override {
+    if(address >= 0x400000) return address < rom.size()*2 ? (u32)address : ~0u;
+    auto bank = romBank[address >> 19];
+    if(address >= sramAddr && address < sramAddr+sramSize) {
+      if((wram || uram || lram) && (ramEnable || bank > 0x3f)) return ~0u;
+      if(m24c && (eepromEnable || bank > 0x3f)) return ~0u;
+    }
+    if(bank > 0x3f) return ~0u;
+    u32 offset = bank << 19 | (n19)address;
+    return offset < rom.size()*2 ? offset : ~0u;
+  }
+
+'''+anchor),'ares/md/cartridge/board/standard.cpp')
+s=includes(read('ares/md/cartridge/board/board.cpp'),'ares/md/cartridge/board')
+s=s.replace('#include "'+(a/'ares/md/cartridge/board/standard.cpp').as_posix()+'"','#include "cartridge-standard.inc"')
+put('cartridge-board.inc',s,'ares/md/cartridge/board/board.cpp')
+s=includes(read('ares/md/cartridge/cartridge.cpp'),'ares/md/cartridge')
+if s.count('#include "'+(a/'ares/md/cartridge/board/board.cpp').as_posix()+'"')!=1: raise SystemExit('unexpected cartridge board include')
+put('cartridge.cpp',s.replace('#include "'+(a/'ares/md/cartridge/board/board.cpp').as_posix()+'"','#include "cartridge-board.inc"'),'ares/md/cartridge/cartridge.cpp')
 # No runtime shader/image loader is required for the original software VDP.
 s=read('ares/ares/ares.cpp.in').replace('#include <ares/resource/resource.cpp>','')
 s=s.replace('@ARES_NAME@','megadrive-native').replace('@ARES_VERSION@','research').replace('@ARES_LEGAL_COPYRIGHT_SHORT@','ares team, Near et al').replace('@ARES_WEBSITE@','github.com/fabegalo/megadrive-native')

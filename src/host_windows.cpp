@@ -4,6 +4,10 @@
 #include <chrono>
 #include <stdexcept>
 #include <thread>
+#ifndef _WIN32
+#include <cstdio>
+#include <unistd.h>
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #include <mmsystem.h>
@@ -113,58 +117,19 @@ bool Host::button(const std::string &name) {
   ++input_polls;
   if (headless)
     return false;
-  int key = 0;
+  static const std::pair<const char *, WORD> pad[] = {
+      {"Up", XINPUT_GAMEPAD_DPAD_UP},       {"Down", XINPUT_GAMEPAD_DPAD_DOWN},
+      {"Left", XINPUT_GAMEPAD_DPAD_LEFT},   {"Right", XINPUT_GAMEPAD_DPAD_RIGHT},
+      {"A", XINPUT_GAMEPAD_X},              {"B", XINPUT_GAMEPAD_A},
+      {"C", XINPUT_GAMEPAD_B},              {"Start", XINPUT_GAMEPAD_START},
+      {"X", XINPUT_GAMEPAD_Y},              {"Y", XINPUT_GAMEPAD_LEFT_SHOULDER},
+      {"Z", XINPUT_GAMEPAD_RIGHT_SHOULDER}, {"Mode", XINPUT_GAMEPAD_BACK}};
   WORD mask = 0;
-  if (name == "Up") {
-    key = VK_UP;
-    mask = XINPUT_GAMEPAD_DPAD_UP;
-  }
-  if (name == "Down") {
-    key = VK_DOWN;
-    mask = XINPUT_GAMEPAD_DPAD_DOWN;
-  }
-  if (name == "Left") {
-    key = VK_LEFT;
-    mask = XINPUT_GAMEPAD_DPAD_LEFT;
-  }
-  if (name == "Right") {
-    key = VK_RIGHT;
-    mask = XINPUT_GAMEPAD_DPAD_RIGHT;
-  }
-  if (name == "A") {
-    key = 'Z';
-    mask = XINPUT_GAMEPAD_X;
-  }
-  if (name == "B") {
-    key = 'X';
-    mask = XINPUT_GAMEPAD_A;
-  }
-  if (name == "C") {
-    key = 'C';
-    mask = XINPUT_GAMEPAD_B;
-  }
-  if (name == "Start") {
-    key = VK_RETURN;
-    mask = XINPUT_GAMEPAD_START;
-  }
-  if (name == "X") {
-    key = 'A';
-    mask = XINPUT_GAMEPAD_Y;
-  }
-  if (name == "Y") {
-    key = 'S';
-    mask = XINPUT_GAMEPAD_LEFT_SHOULDER;
-  }
-  if (name == "Z") {
-    key = 'D';
-    mask = XINPUT_GAMEPAD_RIGHT_SHOULDER;
-  }
-  if (name == "Mode") {
-    key = VK_SHIFT;
-    mask = XINPUT_GAMEPAD_BACK;
-  }
-  if (name == "Reset")
-    key = VK_F1;
+  for (auto &[button, bit] : pad)
+    if (name == button)
+      mask = bit;
+  auto bound = keys.find(name);
+  int key = bound == keys.end() ? 0 : bound->second;
   return (GetForegroundWindow() == state->window && key &&
           (state->keys[key] || state->frame < state->pulseUntil[key])) ||
          (state->padConnected && (state->pad.Gamepad.wButtons & mask));
@@ -275,10 +240,29 @@ void Host::audio(short l, short r) {
 void mdn::replaceFile(const std::filesystem::path &from, const std::filesystem::path &to) {
 #ifdef _WIN32
   if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    throw std::runtime_error("Backup RAM atomic replacement failed");
+    throw std::runtime_error("Save memory atomic replacement failed");
 #else
   std::filesystem::rename(from, to);
 #endif
+}
+
+void mdn::writeDurably(const std::filesystem::path &path, const void *data, std::size_t size) {
+#ifdef _WIN32
+  HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, nullptr);
+  DWORD written = 0;
+  bool ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, (DWORD)size, &written, nullptr) &&
+            written == size && FlushFileBuffers(f);
+  if (f != INVALID_HANDLE_VALUE)
+    CloseHandle(f);
+#else
+  std::FILE *f = std::fopen(path.c_str(), "wb");
+  bool ok = f && std::fwrite(data, 1, size, f) == size && !std::fflush(f) && !fsync(fileno(f));
+  if (f)
+    std::fclose(f);
+#endif
+  if (!ok)
+    throw std::runtime_error("Save memory write failed");
 }
 
 void mdn::Host::status(const std::string &text) {

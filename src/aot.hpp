@@ -8,6 +8,7 @@ struct SH2;
 namespace mdn {
 const char *rom_sha256();
 const char *machine_profile();
+const char *cartridge_board();
 void step_m68k();
 void step_sub68k();
 void step_z80();
