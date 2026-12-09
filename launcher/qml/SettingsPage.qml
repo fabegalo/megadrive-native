@@ -237,6 +237,68 @@ Flickable {
             Layout.fillWidth: true
             ColumnLayout {
                 anchors.fill: parent
+                spacing: 14
+                SectionTitle { text: qsTr("Controls"); iconName: "chip"; Layout.fillWidth: true }
+                SettingRow {
+                    Layout.fillWidth: true
+                    title: qsTr("Controller 1")
+                    description: qsTr("Automatic connects the six-button pad to 32X games and to cartridges whose header lists it.")
+                    iconName: "cartridge"
+                    AppComboBox {
+                        textRole: "label"
+                        valueRole: "key"
+                        model: [
+                            { key: "auto", label: qsTr("Automatic") },
+                            { key: "3", label: qsTr("Three-button pad") },
+                            { key: "6", label: qsTr("Six-button pad") }
+                        ]
+                        currentIndex: Math.max(0, ["auto", "3", "6"].indexOf(Launcher.padType))
+                        onActivated: Launcher.padType = currentValue
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Keyboard: select a button, then press the key for it. XInput controller 1 keeps its fixed layout.")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.captionSize + 1
+                    wrapMode: Text.WordWrap
+                }
+                GridLayout {
+                    id: keyGrid
+                    Layout.fillWidth: true
+                    columns: 4
+                    columnSpacing: 10
+                    rowSpacing: 8
+                    property string capturing: ""
+                    Repeater {
+                        model: Launcher.keyBindings
+                        AppButton {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            compact: true
+                            variant: keyGrid.capturing === modelData.button ? "primary" : "secondary"
+                            text: modelData.button + "  ·  " + (keyGrid.capturing === modelData.button ? qsTr("Press a key") : modelData.name)
+                            onClicked: { keyGrid.capturing = modelData.button; keyCapture.forceActiveFocus() }
+                        }
+                    }
+                    Item {
+                        id: keyCapture
+                        focus: keyGrid.capturing.length > 0
+                        Keys.onPressed: event => {
+                            if (event.key !== Qt.Key_Escape) Launcher.bindKey(keyGrid.capturing, event.key)
+                            keyGrid.capturing = ""
+                            event.accepted = true
+                        }
+                    }
+                }
+                AppButton { text: qsTr("Restore default keys"); iconName: "refresh"; compact: true; variant: "ghost"; onClicked: Launcher.resetKeys() }
+            }
+        }
+
+        Card {
+            Layout.fillWidth: true
+            ColumnLayout {
+                anchors.fill: parent
                 spacing: 12
                 SectionTitle { text: qsTr("Storage"); iconName: "memory"; Layout.fillWidth: true }
                 InfoRow { Layout.fillWidth: true; labelWidth: 170; label: qsTr("Project checkout"); value: Launcher.root; mono: true; copyable: true }

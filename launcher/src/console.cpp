@@ -50,6 +50,71 @@ QString folder_32x(const QVector<Entry>& entries, const QVariantMap& active, QSt
 }
 } // namespace
 
+namespace {
+struct Binding { const char* button; int vk; };
+// Same defaults as the native machine (src/host.hpp).
+constexpr Binding kKeys[] = {{"Up", 0x26}, {"Down", 0x28}, {"Left", 0x25}, {"Right", 0x27}, {"A", 'Z'}, {"B", 'X'}, {"C", 'C'},
+                             {"Start", 0x0d}, {"X", 'A'}, {"Y", 'S'}, {"Z", 'D'}, {"Mode", 0x10}, {"Reset", 0x70}};
+const std::pair<int, int> kQtKeys[] = {{Qt::Key_Up, 0x26},     {Qt::Key_Down, 0x28},    {Qt::Key_Left, 0x25},  {Qt::Key_Right, 0x27},
+                                       {Qt::Key_Return, 0x0d}, {Qt::Key_Enter, 0x0d},   {Qt::Key_Space, 0x20}, {Qt::Key_Tab, 0x09},
+                                       {Qt::Key_Backspace, 0x08}, {Qt::Key_Shift, 0x10}, {Qt::Key_Control, 0x11}, {Qt::Key_Alt, 0x12}};
+void control_args(const QJsonObject& settings, QStringList* args) {
+    const auto controls = settings.value(QStringLiteral("controls")).toObject();
+    const QString pad = controls.value(QStringLiteral("pad")).toString(QStringLiteral("auto"));
+    if (pad == QLatin1String("3") || pad == QLatin1String("6")) *args << QStringLiteral("--pad") << pad;
+    QStringList keys;
+    for (const auto& b : key_bindings(settings)) {
+        const auto m = b.toMap();
+        keys << QStringLiteral("%1=%2").arg(m.value(QStringLiteral("button")).toString()).arg(m.value(QStringLiteral("vk")).toInt());
+    }
+    if (controls.contains(QStringLiteral("keys"))) *args << QStringLiteral("--keymap") << keys.join(QLatin1Char(','));
+}
+} // namespace
+
+QVariantList key_bindings(const QJsonObject& settings) {
+    const auto saved = settings.value(QStringLiteral("controls")).toObject().value(QStringLiteral("keys")).toObject();
+    QVariantList list;
+    for (const auto& k : kKeys) {
+        const int vk = saved.value(QLatin1String(k.button)).toInt(k.vk);
+        list << QVariantMap{{QStringLiteral("button"), QLatin1String(k.button)}, {QStringLiteral("vk"), vk}, {QStringLiteral("name"), key_name(vk)}};
+    }
+    return list;
+}
+
+int qt_key_to_vk(int qt_key) {
+    if ((qt_key >= Qt::Key_A && qt_key <= Qt::Key_Z) || (qt_key >= Qt::Key_0 && qt_key <= Qt::Key_9)) return qt_key; // same codes
+    if (qt_key >= Qt::Key_F1 && qt_key <= Qt::Key_F12) return 0x70 + (qt_key - Qt::Key_F1);
+    for (const auto& [qt, vk] : kQtKeys)
+        if (qt == qt_key) return vk;
+    return 0;
+}
+
+QString key_name(int vk) {
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return QString(QChar(vk));
+    if (vk >= 0x70 && vk <= 0x7b) return QStringLiteral("F%1").arg(vk - 0x6f);
+    switch (vk) {
+    case 0x26: return QStringLiteral("↑");
+    case 0x28: return QStringLiteral("↓");
+    case 0x25: return QStringLiteral("←");
+    case 0x27: return QStringLiteral("→");
+    case 0x0d: return QStringLiteral("Enter");
+    case 0x20: return QStringLiteral("Space");
+    case 0x09: return QStringLiteral("Tab");
+    case 0x08: return QStringLiteral("Backspace");
+    case 0x10: return QStringLiteral("Shift");
+    case 0x11: return QStringLiteral("Ctrl");
+    case 0x12: return QStringLiteral("Alt");
+    }
+    return QStringLiteral("#%1").arg(vk);
+}
+
+QString mega_cd_profile(const QString& region) {
+    if (region == QLatin1String("NTSC-U")) return QStringLiteral("mega-cd-ntsc-u");
+    if (region == QLatin1String("NTSC-J")) return QStringLiteral("mega-cd-ntsc-j");
+    if (region == QLatin1String("PAL")) return QStringLiteral("mega-cd-pal");
+    return {};
+}
+
 QVariantMap brand() {
     return {{QStringLiteral("id"), QStringLiteral("megadrive")},
             {QStringLiteral("name"), QStringLiteral("megadrive-native")},
@@ -120,9 +185,9 @@ QVariantList firmware_slots(const QVector<Entry>& entries, const QVariantMap& ac
             {QStringLiteral("title"), QStringLiteral("Mega-CD BIOS")},
             {QStringLiteral("icon"), QStringLiteral("disc")},
             {QStringLiteral("description"),
-             QStringLiteral("The Mega-CD system ROM that boots every disc. Only the NTSC-U revision is a qualified "
-                            "profile; other regions are listed but not used.")},
-            {QStringLiteral("expected"), QStringLiteral("128 KiB, NTSC-U")},
+             QStringLiteral("The Mega-CD system ROM that boots every disc. Model 1 USA, Japan and Europe BIOS select "
+                            "their own console region; discs must match it. Model 2 and other revisions are listed but not used.")},
+            {QStringLiteral("expected"), QStringLiteral("128 KiB, Model 1")},
             {QStringLiteral("requiredFor"), QStringLiteral("Mega-CD discs")},
             {QStringLiteral("folder"), QDir::toNativeSeparators(QDir(root).filePath(QStringLiteral("content/bios/mega-cd")))},
             {QStringLiteral("ready"), bios != nullptr},
@@ -156,16 +221,26 @@ Command command(const Entry& entry, const QString& mode, const QVector<Entry>& e
     QStringList args{QDir(root).filePath(QStringLiteral("scripts/megadrive.py")), mode};
     if (entry.system == QLatin1String("mega-cd")) {
         const Entry* bios = active_firmware(entries, active, kBios);
-        if (!bios) return {{}, QStringLiteral("Add the NTSC-U Mega-CD BIOS on the BIOS page first")};
-        args << bios->path << QStringLiteral("--profile") << QStringLiteral("mega-cd-ntsc-u") << QStringLiteral("--disc") << entry.path;
+        if (!bios) return {{}, QStringLiteral("Add a Mega-CD Model 1 BIOS on the BIOS page first")};
+        // The console's region is the BIOS's own; the original BIOS also refuses other regions' discs.
+        const QString profile = mega_cd_profile(bios->region);
+        if (profile.isEmpty()) return {{}, QStringLiteral("The selected Mega-CD BIOS has no qualified region profile")};
+        if (!entry.region.isEmpty() && entry.region != bios->region)
+            return {{}, QStringLiteral("Select a Mega-CD BIOS of this disc's region on the BIOS page")};
+        args << bios->path << QStringLiteral("--profile") << profile << QStringLiteral("--disc") << entry.path;
     } else if (entry.system == QLatin1String("32x")) {
         QString error;
         const QString folder = folder_32x(entries, active, &error);
         if (folder.isEmpty()) return {{}, error};
         args << entry.path << QStringLiteral("--profile") << QStringLiteral("32x-ntsc-u") << QStringLiteral("--firmware-dir") << folder;
     } else {
-        args << entry.path;
+        // The cartridge's first header region (USA, then Japan, then Europe) selects the console.
+        args << entry.path << QStringLiteral("--profile")
+             << (entry.region == QLatin1String("NTSC-J") ? QStringLiteral("md-ntsc-j-no-tmss")
+                 : entry.region == QLatin1String("PAL")  ? QStringLiteral("md-pal-no-tmss")
+                                                         : QStringLiteral("md-ntsc-u-no-tmss"));
     }
+    if (mode == QLatin1String("play")) control_args(settings, &args);
     const QString build = build_dir(settings, root);
     if (!QFileInfo::exists(QDir(build).filePath(QStringLiteral("CMakeCache.txt"))))
         return {{}, QStringLiteral("Configure the build directory first: see Build in the README")};

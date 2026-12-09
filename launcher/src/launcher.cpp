@@ -3,6 +3,7 @@
 #include "console.hpp"
 
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -599,6 +600,86 @@ void Launcher::setBuildDir(const QUrl& folder) {
 
 // ---------------------------------------------------------------- jobs
 
+// ---------------------------------------------------------------- saves
+
+// Same locations as the native machine: per-ROM cartridge memory, per-profile Mega-CD backup RAM.
+QString Launcher::save_path(const Entry& e) const {
+    const QDir state(QDir(root_).filePath(QStringLiteral(".local/state")));
+    if (e.system == QLatin1String("mega-cd")) {
+        const Entry* bios = console::active_firmware(model_.entries(), settings_.value(QStringLiteral("activeFirmware")).toObject().toVariantMap(),
+                                                     QStringLiteral("mega-cd-bios"));
+        const QString profile = bios ? console::mega_cd_profile(bios->region) : QString();
+        return profile.isEmpty() ? QString() : state.filePath(profile + QStringLiteral("/backup.ram"));
+    }
+    for (const auto& name : {QStringLiteral("save.ram"), QStringLiteral("save.eeprom")}) {
+        const QString path = state.filePath(QStringLiteral("cartridge/%1/%2").arg(e.sha256, name));
+        if (QFileInfo::exists(path)) return path;
+    }
+    return {};
+}
+
+QVariantMap Launcher::saveData(const QString& id) const {
+    const Entry* e = model_.find(id);
+    if (!e || e->kind != QLatin1String("game") || e->sha256.isEmpty()) return {{QStringLiteral("available"), false}};
+    const QFileInfo info(save_path(*e));
+    if (!info.isFile()) return {{QStringLiteral("available"), false}};
+    const QString suffix = info.suffix();
+    return {{QStringLiteral("available"), true},
+            {QStringLiteral("path"), QDir::toNativeSeparators(info.absoluteFilePath())},
+            {QStringLiteral("kind"), suffix == QLatin1String("eeprom") ? QStringLiteral("Serial EEPROM")
+                                     : e->system == QLatin1String("mega-cd") ? QStringLiteral("Mega-CD backup RAM")
+                                                                             : QStringLiteral("Battery-backed SRAM")},
+            {QStringLiteral("size"), info.size()},
+            {QStringLiteral("modified"), static_cast<double>(info.lastModified().toMSecsSinceEpoch())}};
+}
+
+bool Launcher::exportSave(const QString& id, const QUrl& file) {
+    const Entry* e = model_.find(id);
+    QFile source(e ? save_path(*e) : QString());
+    QSaveFile target(file.toLocalFile());
+    if (!e || !source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly) || target.write(source.readAll()) != source.size() ||
+        !target.commit()) {
+        emit notify(QStringLiteral("error"), QStringLiteral("The save could not be exported"), file.toLocalFile(), {});
+        return false;
+    }
+    emit notify(QStringLiteral("success"), QStringLiteral("Save exported"), QDir::toNativeSeparators(file.toLocalFile()), {});
+    return true;
+}
+
+// Writes the machine's integrity record first, naming the replaced bytes as "previous", so an
+// interrupted import still verifies; the session refuses any other mismatch.
+bool Launcher::importSave(const QString& id, const QUrl& file) {
+    const Entry* e = model_.find(id);
+    const auto fail = [this](const QString& title, const QString& message) {
+        emit notify(QStringLiteral("error"), title, message, {});
+        return false;
+    };
+    if (process_) return fail(QStringLiteral("Close the running session first"), {});
+    const QString path = e ? save_path(*e) : QString();
+    QFile current(path), incoming(file.toLocalFile());
+    if (!e || !current.open(QIODevice::ReadOnly)) return fail(QStringLiteral("Play the game once so its save memory exists"), {});
+    if (!incoming.open(QIODevice::ReadOnly) || incoming.size() != current.size())
+        return fail(QStringLiteral("The save must have exactly the same size as the game's memory"), QString::number(current.size()));
+    const QByteArray bytes = incoming.readAll(), old = current.readAll();
+    // The session names the owner: ROM hash for cartridges, console profile (its folder) for backup RAM.
+    QString owner = e->system == QLatin1String("mega-cd") ? QFileInfo(path).dir().dirName() : e->sha256;
+    QFile meta(path + QStringLiteral(".meta"));
+    if (meta.open(QIODevice::ReadOnly)) {
+        const auto words = QString::fromUtf8(meta.readAll()).split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        const auto at = words.indexOf(QStringLiteral("owner"));
+        if (at >= 0 && at + 1 < words.size()) owner = words[at + 1];
+    }
+    const auto hash = [](const QByteArray& data) { return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()); };
+    const QByteArray record = QStringLiteral("mdn-save 1\nowner %1\nsha256 %2\nprevious %3\n").arg(owner, hash(bytes), hash(old)).toUtf8();
+    QSaveFile recordFile(meta.fileName()), dataFile(path);
+    if (!recordFile.open(QIODevice::WriteOnly) || recordFile.write(record) != record.size() || !recordFile.commit() ||
+        !dataFile.open(QIODevice::WriteOnly) || dataFile.write(bytes) != bytes.size() || !dataFile.commit())
+        return fail(QStringLiteral("The save could not be imported"), QDir::toNativeSeparators(path));
+    emit notify(QStringLiteral("success"), QStringLiteral("Save imported"), QDir::toNativeSeparators(path), {});
+    changed();
+    return true;
+}
+
 bool Launcher::prepare(const QString& id) { return start_job(id, QStringLiteral("prepare")); }
 bool Launcher::play(const QString& id) { return start_job(id, QStringLiteral("play")); }
 
@@ -781,6 +862,39 @@ QString Launcher::language() const { return settings_.value(QStringLiteral("lang
 void Launcher::setLanguage(const QString& v) {
     if (v == language()) return;
     settings_.insert(QStringLiteral("language"), v);
+    save_settings();
+    emit settingsChanged();
+}
+QString Launcher::padType() const {
+    return settings_.value(QStringLiteral("controls")).toObject().value(QStringLiteral("pad")).toString(QStringLiteral("auto"));
+}
+void Launcher::setPadType(const QString& v) {
+    if (v == padType() || !QStringList{QStringLiteral("auto"), QStringLiteral("3"), QStringLiteral("6")}.contains(v)) return;
+    auto controls = settings_.value(QStringLiteral("controls")).toObject();
+    controls.insert(QStringLiteral("pad"), v);
+    settings_.insert(QStringLiteral("controls"), controls);
+    save_settings();
+    emit settingsChanged();
+}
+QVariantList Launcher::keyBindings() const { return console::key_bindings(settings_); }
+bool Launcher::bindKey(const QString& button, int qtKey) {
+    const int vk = console::qt_key_to_vk(qtKey);
+    bool known = false;
+    for (const auto& b : keyBindings()) known |= b.toMap().value(QStringLiteral("button")).toString() == button;
+    if (!vk || !known) return false;
+    auto controls = settings_.value(QStringLiteral("controls")).toObject();
+    auto keys = controls.value(QStringLiteral("keys")).toObject();
+    keys.insert(button, vk);
+    controls.insert(QStringLiteral("keys"), keys);
+    settings_.insert(QStringLiteral("controls"), controls);
+    save_settings();
+    emit settingsChanged();
+    return true;
+}
+void Launcher::resetKeys() {
+    auto controls = settings_.value(QStringLiteral("controls")).toObject();
+    controls.remove(QStringLiteral("keys"));
+    settings_.insert(QStringLiteral("controls"), controls);
     save_settings();
     emit settingsChanged();
 }

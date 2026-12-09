@@ -20,6 +20,7 @@ BIOS_BYTES = 128 * 1024
 BOOT_ROMS = {256: ('32x-vector', '32X vector ROM'), 2048: ('32x-master', '32X master SH-2 ROM'),
              1024: ('32x-slave', '32X slave SH-2 ROM')}
 REGIONS = (('U', 4, 'NTSC-U', 'USA'), ('J', 1, 'NTSC-J', 'Japan'), ('E', 8, 'PAL', 'Europe'))
+MEGA_CD_PROFILES = {'NTSC-U': 'mega-cd-ntsc-u', 'NTSC-J': 'mega-cd-ntsc-j', 'PAL': 'mega-cd-pal'}
 
 
 def size_text(n):
@@ -99,9 +100,9 @@ def mega_cd_bios(path, data):
                            dict(label='Size', value=size_text(len(data))),
                            dict(label='SHA-256', value=digest, mono=True)])
     try:
-        inspect(path, 'mega-cd-ntsc-u')
+        inspect(path, MEGA_CD_PROFILES.get(region, 'mega-cd-ntsc-u'))
     except ValueError as error:
-        if 'header region' in str(error) and region == 'NTSC-U':  # a US Model 2 / CDX revision
+        if 'header region' in str(error) and region in MEGA_CD_PROFILES:  # a Model 2 / CDX revision of that region
             record.update(status='unsupported', reason=dict(code='bios-revision', arg=text(data, 288, 320)))
         elif 'header region' in str(error):
             record.update(status='unsupported', reason=dict(code='bios-region', arg=region_names))
@@ -116,8 +117,8 @@ def cartridge(path, data):
     system, label = ('32x', '32X') if is_32x else ('megadrive', 'Mega Drive')
     region, region_names = region_fields(info['region_header'])
     title = text(data, 336, 384) or text(data, 288, 336)
-    saves = data[432:434] == b'RA'
-    badges = [label] + (['Save RAM'] if saves else [])
+    save = info['board']['save']
+    badges = [label] + ([{'sram': 'Save RAM', 'eeprom': 'EEPROM'}[save['type']]] if save else [])
     details = [
         dict(label='Header title', value=title or '—'),
         dict(label='Domestic title', value=text(data, 288, 336) or '—'),
@@ -125,7 +126,7 @@ def cartridge(path, data):
         dict(label='Region', value=f"{region_names} (header {info['region_header']})" if info['region_header'] else '—'),
         dict(label='Product code', value=text(data, 384, 398) or '—'),
         dict(label='ROM size', value=size_text(info['size'])),
-        dict(label='Save RAM', value='Declared in the header' if saves else 'None'),
+        *save_rows(info['board']),
         dict(label='RESET vector', value=f"${info['reset_pc']:06X}", mono=True),
         dict(label='Header checksum', value='Matches' if info['checksum_matches']
              else 'Differs from the ROM (the file is left unchanged)'),
@@ -133,6 +134,21 @@ def cartridge(path, data):
     ]
     return dict(kind='game', system=system, title=display_title(path), headerTitle=title, region=region,
                 status='ready', sha256=info['sha256'], badges=badges, details=details)
+
+
+def save_rows(board):
+    """Board save memory as identified by the CLI (SEGA header or provider board catalogue)."""
+    save = board['save']
+    if not save:
+        return [dict(label='Save memory', value='None')]
+    if save['type'] == 'eeprom':
+        rows = [dict(label='Save memory', value='Serial EEPROM'), dict(label='EEPROM chip', value=save['chip'], mono=True)]
+    else:
+        lanes = {'upper': 'Even bytes', 'lower': 'Odd bytes', 'word': '16-bit words'}[save['mode']]
+        rows = [dict(label='Save memory', value='Battery-backed SRAM'), dict(label='SRAM lanes', value=lanes),
+                dict(label='SRAM address', value=f"${save['address']:06X}", mono=True)]
+    return rows + [dict(label='Save capacity', value=size_text(save['size'])),
+                   dict(label='Board identified by', value='SEGA header' if board['source'] == 'header' else 'Provider board catalogue')]
 
 
 def disc(path):
@@ -169,7 +185,7 @@ def probe(name):
             record.update(skip=True)
         else:
             size = path.stat().st_size
-            data = path.read_bytes() if size <= 4 * 1024 * 1024 else b''
+            data = path.read_bytes() if size <= 8 * 1024 * 1024 else b''
             if size in BOOT_ROMS and path.suffix.lower() not in ('.md', '.gen', '.32x'):
                 record.update(boot_rom(path, data))
             elif size == BIOS_BYTES and data[256:260] == b'SEGA' and re.search(rb'BOOT ?ROM|BOOTLEG', data[288:384]):

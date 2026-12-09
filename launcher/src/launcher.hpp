@@ -73,6 +73,8 @@ class Launcher : public QObject {
     Q_PROPERTY(QString devEnvironment READ devEnvironment WRITE setDevEnvironment NOTIFY settingsChanged)
     Q_PROPERTY(QString buildDir READ buildDir NOTIFY settingsChanged)
     Q_PROPERTY(QStringList folders READ folders NOTIFY settingsChanged)
+    Q_PROPERTY(QString padType READ padType WRITE setPadType NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList keyBindings READ keyBindings NOTIFY settingsChanged)
 
 public:
     Launcher(QString root, QString data_dir, QString python_override, QObject* parent = nullptr);
@@ -138,6 +140,12 @@ public:
     void setDevEnvironment(const QString& value);
     QString buildDir() const;
     QStringList folders() const;
+    QString padType() const;
+    void setPadType(const QString& value);
+    QVariantList keyBindings() const;
+    // Binds a controller button to a Qt key; false when that key cannot be bound.
+    Q_INVOKABLE bool bindKey(const QString& button, int qtKey);
+    Q_INVOKABLE void resetKeys();
 
     Q_INVOKABLE void importUrls(const QList<QUrl>& urls);
     Q_INVOKABLE void importPaths(const QStringList& paths);
@@ -152,6 +160,11 @@ public:
     Q_INVOKABLE void setActiveFirmware(const QString& role, const QString& id);
     // {canPrepare, canPlay, reason}: reason explains a disabled action (English).
     Q_INVOKABLE QVariantMap actions(const QString& id) const;
+    // Battery/backup memory the native machine persists under .local/state (src/session.cpp):
+    // {available, path, kind, size, modified}. Import replaces it only with an equal-size image.
+    Q_INVOKABLE QVariantMap saveData(const QString& id) const;
+    Q_INVOKABLE bool exportSave(const QString& id, const QUrl& file);
+    Q_INVOKABLE bool importSave(const QString& id, const QUrl& file);
     Q_INVOKABLE bool prepare(const QString& id);
     Q_INVOKABLE bool play(const QString& id);
     Q_INVOKABLE void stopJob();
@@ -196,6 +209,7 @@ private:
     void on_job_finished(int code, QProcess::ExitStatus status);
     void kill_tree(bool force);
     QString data_file(const QString& name) const;
+    QString save_path(const Entry& entry) const;
 
     QString root_;
     QString data_dir_;

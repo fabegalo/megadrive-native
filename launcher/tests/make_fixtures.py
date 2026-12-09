@@ -40,6 +40,9 @@ if __name__ == '__main__':
     for folder in (roms, bios, disc, content / 'bios' / 'mega-cd'):
         folder.mkdir(parents=True)
     (roms / 'Launcher Test (USA).md').write_bytes(cartridge(1024, 'SEGA MEGA DRIVE', 'LAUNCHER TEST'))
+    sram = bytearray(cartridge(1024, 'SEGA MEGA DRIVE', 'LAUNCHER SRAM TEST'))
+    sram[0x1B0:0x1BC] = b'RA' + bytes([0xF8, 0x20]) + (0x200001).to_bytes(4, 'big') + (0x203FFF).to_bytes(4, 'big')
+    (roms / 'Launcher SRAM Test (USA).md').write_bytes(bytes(sram))
     (roms / 'Launcher 32X Test (USA).32x').write_bytes(cartridge(1024, 'SEGA 32X', 'LAUNCHER 32X TEST'))
     (roms / 'Broken (USA).bin').write_bytes(bytes(777))
     (roms / 'notes.txt').write_text('ignored by folder scans\n')

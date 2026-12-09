@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import NativeLauncher
 import NativeLauncher.Backend
@@ -11,6 +12,7 @@ Rectangle {
 
     readonly property var entry: Launcher.revision >= 0 && entryId.length > 0 ? Launcher.entry(entryId) : ({})
     readonly property var actions: Launcher.revision >= 0 && entryId.length > 0 ? Launcher.actions(entryId) : ({})
+    readonly property var saveData: Launcher.revision >= 0 && entryId.length > 0 ? Launcher.saveData(entryId) : ({})
     readonly property bool thisJob: Launcher.jobVisible && Launcher.jobEntryId === entryId
     property bool editing: false
 
@@ -26,6 +28,19 @@ Rectangle {
         confirmText: qsTr("Remove")
         destructive: true
         onConfirmed: Launcher.removeEntry(panel.entryId)
+    }
+
+    FileDialog {
+        id: exportDialog
+        title: qsTr("Export save")
+        fileMode: FileDialog.SaveFile
+        onAccepted: Launcher.exportSave(panel.entryId, selectedFile)
+    }
+    FileDialog {
+        id: importDialog
+        title: qsTr("Import save")
+        fileMode: FileDialog.OpenFile
+        onAccepted: Launcher.importSave(panel.entryId, selectedFile)
     }
 
     Flickable {
@@ -218,6 +233,38 @@ Rectangle {
                         mono: modelData.mono === true
                         copyable: modelData.mono === true
                     }
+                }
+            }
+
+            SectionTitle { text: qsTr("Save data"); iconName: "chip"; Layout.fillWidth: true; Layout.topMargin: 6; visible: panel.entry.kind === "game" }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                visible: panel.entry.kind === "game"
+                InfoRow { Layout.fillWidth: true; visible: panel.saveData.available === true; label: qsTr("Memory"); value: Theme.tr(panel.saveData.kind || "") }
+                InfoRow { Layout.fillWidth: true; visible: panel.saveData.available === true; label: qsTr("Size"); value: Launcher.formatSize(panel.saveData.size || 0) }
+                InfoRow { Layout.fillWidth: true; visible: panel.saveData.available === true; label: qsTr("Last written"); value: Launcher.formatDate(panel.saveData.modified || 0) }
+                InfoRow { Layout.fillWidth: true; visible: panel.saveData.available === true; label: qsTr("Location"); value: panel.saveData.path || ""; mono: true; copyable: true }
+                Text {
+                    Layout.fillWidth: true
+                    visible: panel.saveData.available !== true
+                    text: qsTr("No save memory yet. The game writes it during a session, through its own cartridge or backup hardware.")
+                    color: Theme.textFaint
+                    font.pixelSize: Theme.captionSize
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: panel.saveData.available === true
+                    spacing: 8
+                    AppButton { Layout.fillWidth: true; compact: true; text: qsTr("Export…"); iconName: "download"; onClicked: exportDialog.open() }
+                    AppButton {
+                        Layout.fillWidth: true; compact: true; text: qsTr("Import…"); iconName: "upload"
+                        available: !Launcher.jobRunning
+                        reason: qsTr("Close the running session first")
+                        onClicked: importDialog.open()
+                    }
+                    IconButton { iconName: "folder"; tooltip: qsTr("Show save file"); onClicked: Launcher.openFolder(panel.saveData.path) }
                 }
             }
 
