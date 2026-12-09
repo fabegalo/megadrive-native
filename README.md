@@ -28,7 +28,7 @@ generated translation or captured RAM is distributed.
 
 ## Current scope
 
-The exposed profiles are base NTSC-U cartridges, experimental NTSC-U/NTSC-J/PAL Mega-CD and cartridge 32X,
+The exposed profiles are base NTSC-U/NTSC-J/PAL cartridges, experimental NTSC-U/NTSC-J/PAL Mega-CD and cartridge 32X,
 without TMSS, on Windows x64. Software VDP, FM/PSG, buses, controllers and timing use pinned ISC-licensed
 [ares](https://github.com/ares-emulator/ares) hardware. The 68000 and Z80 session
 hooks, including the Mega-CD's second 68000 and both 32X SH-2 contexts, use prepared native operations. A missing translation stops explicitly;
@@ -79,9 +79,10 @@ Two more original Model 1 BIOS revisions run headless through their own region p
   discs and Model 2/CDX revisions of these regions are not qualified.
 
 A full campaign, other commercial titles/BIOS revisions, physical XInput pads and physical-hardware
-pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persistence, native
-banked-code preparation and additional board/region profiles remain implementation
-gaps. Compilation alone does not
+pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persistence and
+banked-ROM dispatch are implemented (see [Cartridge boards and saves](#cartridge-boards-and-saves)),
+but no commercial SRAM, EEPROM or mapper cartridge was available locally, so they are
+qualified only with synthetic original programs. Compilation alone does not
 establish those properties. Linux x64 and macOS Apple Silicon are goals;
 interactive adapters for them are not implemented.
 
@@ -161,10 +162,17 @@ Portuguese. It links no hardware or AOT code and does not imitate a console menu
   basename, beside the file or in a `covers/` folder, replaces the generated case art.
 - **BIOS** lists Mega-CD BIOS images and the three 32X boot ROMs. Images the CLI does
   not accept are shown as unsupported; the US Sega CD Model 1 BIOS is preferred unless
-  you select another.
+  you select another. The selected Model 1 BIOS (USA, Japan or Europe) chooses the
+  Mega-CD region profile; a disc whose header names another region is refused before launch.
 - **Prepare / Play** run `megadrive.py prepare|play` with the selected BIOS or 32X folder
   and the configured build directory (Settings), showing the CLI's stages and output.
-  An unprepared-code stop is reported as such. Play needs Windows x64.
+  A cartridge's first header region (USA, Japan, Europe) selects its console profile.
+  An unprepared-code stop or an unsupported board is reported as such. Play needs Windows x64.
+- **Save data** in a game's details shows the cartridge SRAM/EEPROM or Mega-CD backup RAM
+  the machine wrote, and exports or imports it. Imports must match the memory's size,
+  rewrite the integrity record and are refused while a session runs.
+- **Settings → Controls** chooses the three- or six-button pad (or automatic) and the
+  keyboard key for each original button; they are passed to the session as `--pad`/`--keymap`.
 - The library and settings live in `.local/launcher/`. Removing an entry never deletes files.
 
 With Qt 6.4+ on `CMAKE_PREFIX_PATH`, the project build includes it (`MDN_LAUNCHER=AUTO`,
@@ -186,7 +194,7 @@ Keep 32X cartridges in **content/roms/32x/**, CD images in
 together, and BIOS files in **content/bios/mega-cd/** grouped by region or model.
 These storage folders do not imply support for the corresponding hardware.
 The cartridge importer accepts even-sized 512-byte to
-4-MiB raw images with a SEGA header. Archives and SMD are not exposed.
+8-MiB raw images with a SEGA header (32X: at most 4 MiB). Archives and SMD are not exposed.
 32X and Mega-CD require their own explicit profiles. Originals are read-only; catalog and AOT
 outputs are stored under ignored .local/ directories.
 
@@ -194,8 +202,52 @@ Use prepare to compile without starting, or play/run with --headless --frames 60
 for a bounded run without host devices. Omitting --frames in interactive mode
 runs until the window closes (X or Alt+F4). Escape no longer closes the session.
 Keyboard: arrows, Z/X/C =
-A/B/C, Enter = Start. XInput controller 1 is supported by the Windows adapter;
+A/B/C, Enter = Start; with the six-button pad, A/S/D = X/Y/Z and Shift = Mode.
+`--keymap Up=87,A=74` rebinds keys (Windows virtual-key codes) and `--pad 3|6` overrides
+the controller, which is otherwise six-button for 32X and for cartridges whose header
+device field lists `6`. `--profile md-ntsc-j-no-tmss` or `md-pal-no-tmss` selects a
+Japanese or 50 Hz European console. XInput controller 1 is supported by the Windows adapter;
 physical-device behavior requires separate validation.
+
+### Cartridge boards and saves
+
+The importer identifies each cartridge's board with the same contract the pinned
+provider uses: the SEGA header's `RA` backup declaration (odd, even or 16-bit SRAM and
+its range) plus the provider's own catalogue of boards whose wiring a ROM cannot
+declare: serial EEPROM chips (X24C01, M24C02…M24C65) with their SDA/SCL lines, and
+SRAM size corrections. That catalogue is read from the pinned
+`external/ares/mia/medium/mega-drive.cpp`/`mega-32x.cpp`; its ROM patches and
+re-wirings are never applied. Boards the machine does not model are refused at import
+with the reason: Realtec, J-Cart, SVP (Virtua Racing), Game Genie, X24C02 EEPROM,
+copy-protection hardware and dumps that need board-specific ROM address wiring.
+The board contract is part of the AOT key and compiled into the native module.
+
+The Sega standard board decodes `$A130F1` (save enable and write protect) and the
+`$A130F3–$A130FF` 512 KiB bank registers. Native 68000 dispatch asks the live board
+which immutable ROM byte an address currently shows, so code in a remapped bank window
+runs its prepared entry, and an address showing SRAM, EEPROM or open bus stops explicitly.
+
+Saves are raw bytes, laid out like the provider's `.ram`/`.eeprom`, in
+**.local/state/cartridge/<ROM SHA-256>/save.ram** or **save.eeprom** (`--state-dir`
+selects another folder). Fresh memory starts as `$FF`, like the provider. A sidecar
+`.meta` names the owner (ROM hash, or the Mega-CD profile for backup RAM) and the current
+and previous SHA-256; it is replaced before the data, both by flushed atomic
+replacement, so an interrupted save still verifies. A wrong size, another owner or
+contents matching neither hash stop the session before execution, preserving the file.
+To replace a save by hand, use the launcher's import or delete its `.meta` as well;
+a save without a record (including ones written before this format) is accepted.
+The machine writes changed memory about once per second, at shutdown and at AOT stops.
+
+`tests/cartridge_save_smoke.py` builds two synthetic cartridges from original 68000 code:
+one declares 8 KiB odd-byte SRAM, increments a counter in it, runs a routine through a
+remapped bank window and checks that a write-protected store is ignored; the other drives
+an X24C01 EEPROM bit by bit. Each is prepared, run headless and run again: the program
+reads back and updates what the previous session stored. Corrupt, short and foreign
+saves are refused untouched; an interrupted-save record is accepted.
+
+~~~sh
+python tests/cartridge_save_smoke.py --build build
+~~~
 
 For cartridge 32X, place your original boot ROMs in **content/bios/32x/**:
 one 256-byte 68000 ROM, one 2,048-byte master SH-2 ROM and one 1,024-byte
@@ -234,7 +286,8 @@ tray); select OPTION for memory
 management. F1 drives the console's Reset input. No backup-memory cartridge is
 fabricated. Internal backup RAM lives in **.local/state/<profile>/backup.ram**,
 outside disposable AOT caches. New storage starts erased; the BIOS performs
-formatting. Invalid save lengths are rejected, and saves use atomic replacement.
+formatting. Saves with a wrong length, owner or integrity hash are rejected untouched, and
+saves use the atomic `.meta` protocol described in [Cartridge boards and saves](#cartridge-boards-and-saves).
 Use one session per state directory; --state-dir selects an isolated console's storage.
 
 Reproduce original BIOS boot, CD Player frames, formatting, persistence and negative

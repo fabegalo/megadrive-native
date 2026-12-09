@@ -29,11 +29,11 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 
 | Área | Implementação e evidência | Ainda não validado |
 | --- | --- | --- |
-| **Perfil** | Mega Drive base e 32X NTSC-U, Mega-CD NTSC-U/NTSC-J/PAL, sem TMSS; BIOS USA 1.10 validada, Japão 1.00p e Europa 1.00 headless | PAL, TMSS, modelos e revisões diferentes |
+| **Perfil** | Mega Drive base NTSC-U/NTSC-J/PAL, 32X NTSC-U, Mega-CD NTSC-U/NTSC-J/PAL, sem TMSS; BIOS USA 1.10 validada, Japão 1.00p e Europa 1.00 headless | TMSS, modelos e revisões diferentes |
 | **CPU** | 68000 principal, segundo 68000, Z80 e dois SH-2 preparados offline; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
 | **Vídeo/áudio** | VDP original e adicional do 32X em software, FM/PSG, PCM, CD-DA e PWM usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
-| **Entrada** | Teclado e adaptador Windows XInput | Controle físico e outras plataformas |
-| **Conteúdo** | ROM/BIOS somente leitura, CUE/BINARY, SHA-256, cache AOT e RAM de backup Mega-CD persistente | Saves SRAM/EEPROM dos cartuchos |
+| **Entrada** | Teclado remapeável, controle de 3 ou 6 botões e adaptador Windows XInput | Controle físico e outras plataformas |
+| **Conteúdo** | ROM/BIOS somente leitura, CUE/BINARY, SHA-256, cache AOT, RAM de backup Mega-CD e SRAM/EEPROM de cartucho persistentes com registro de integridade | Saves de cartuchos comerciais (validados só com programas sintéticos) |
 | **Expansões** | BIOS/CD Player/memória originais; Sonic CD USA até Palmtree Panic; perfil AOT de cartuchos 32X | Campanha completa, outros CDs/cartuchos, CD+32X, SVP e arcade |
 
 ### Execução verificada
@@ -138,10 +138,18 @@ do Brasil. Não liga código de hardware nem AOT e não imita menu de console.
   nome, ao lado do arquivo ou numa pasta `covers/`, substitui a capa gerada.
 - **BIOS** lista as imagens de BIOS do Mega-CD e as três ROMs de boot do 32X. Imagens que a
   CLI não aceita aparecem como sem suporte; a BIOS americana Sega CD Model 1 é a preferida,
-  a menos que você escolha outra.
+  a menos que você escolha outra. A BIOS Model 1 escolhida (USA, Japão ou Europa) define o
+  perfil regional do Mega-CD; um disco de outra região é recusado antes de iniciar.
 - **Preparar / Jogar** executam `megadrive.py prepare|play` com a BIOS ou a pasta do 32X
   selecionada e o diretório de build configurado (Configurações), mostrando as etapas e a
-  saída da CLI. Uma parada em código não preparado é informada como tal. Jogar exige Windows x64.
+  saída da CLI. A primeira região do cabeçalho do cartucho (USA, Japão, Europa) escolhe o
+  perfil do console. Uma parada em código não preparado ou uma placa sem suporte é informada
+  como tal. Jogar exige Windows x64.
+- **Dados salvos**, nos detalhes do jogo, mostra a SRAM/EEPROM do cartucho ou a RAM de backup
+  do Mega-CD gravada pela máquina, e exporta ou importa esses dados. A importação exige o
+  mesmo tamanho, regrava o registro de integridade e é recusada durante uma sessão.
+- **Configurações → Controles** escolhe controle de três ou seis botões (ou automático) e a
+  tecla de cada botão original, repassados à sessão como `--pad`/`--keymap`.
 - A biblioteca e as configurações ficam em `.local/launcher/`. Remover uma entrada nunca apaga arquivos.
 
 Com Qt 6.4+ em `CMAKE_PREFIX_PATH`, o build do projeto o inclui (`MDN_LAUNCHER=AUTO`, o padrão,
@@ -156,7 +164,7 @@ ctest --test-dir build/launcher --output-on-failure
 
 Os testes importam apenas arquivos sintéticos e controlam a janela real em modo offscreen.
 
-Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador de cartuchos aceita imagens pares de **512 bytes a 4 MiB**, com cabeçalho SEGA; SMD e compactados ainda não têm suporte de execução nessa interface. Mega-CD e 32X usam perfis próprios.
+Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`, `.gen` ou `.bin`. O importador de cartuchos aceita imagens pares de **512 bytes a 8 MiB** (32X: até 4 MiB), com cabeçalho SEGA; SMD e compactados ainda não têm suporte de execução nessa interface. Mega-CD e 32X usam perfis próprios.
 
 ### Organização dos arquivos locais
 
@@ -170,7 +178,46 @@ Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`
 
 As pastas podem ser criadas após o clone; os originais não são modificados. Resultados compilados e diagnósticos ficam em `.local/` e outras pastas locais ignoradas.
 
-Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
+Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start; com seis botões, **A/S/D** são X/Y/Z e **Shift** é Mode. `--keymap Up=87,A=74` remapeia teclas (códigos virtuais do Windows) e `--pad 3|6` força o controle, que de outro modo é de seis botões no 32X e em cartuchos cujo campo de dispositivos do cabeçalho lista `6`. `--profile md-ntsc-j-no-tmss` ou `md-pal-no-tmss` seleciona console japonês ou europeu de 50 Hz. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
+
+### Placas de cartucho e saves
+
+O importador identifica a placa de cada cartucho pelo mesmo contrato do provedor fixado:
+a declaração `RA` do cabeçalho SEGA (SRAM em bytes ímpares, pares ou 16 bits, e seu intervalo)
+e o catálogo do próprio provedor para placas que a ROM não declara: chips EEPROM seriais
+(X24C01, M24C02…M24C65) com linhas SDA/SCL e correções de tamanho de SRAM. O catálogo é lido de
+`external/ares/mia/medium/mega-drive.cpp`/`mega-32x.cpp` fixados; patches e religações de ROM
+nunca são aplicados. Placas que a máquina não modela são recusadas na importação com o motivo:
+Realtec, J-Cart, SVP (Virtua Racing), Game Genie, EEPROM X24C02, hardware de proteção e dumps que
+exigem fiação específica de endereços. O contrato da placa entra na chave AOT e no módulo nativo.
+
+A placa padrão Sega decodifica `$A130F1` (habilitação e proteção contra escrita) e os
+registradores de banco de 512 KiB em `$A130F3–$A130FF`. O despacho nativo do 68000 pergunta à
+placa qual byte imutável da ROM o endereço mostra naquele momento: código numa janela de banco
+remapeada executa sua entrada preparada, e um endereço que mostra SRAM, EEPROM ou barramento
+aberto para explicitamente.
+
+Os saves são bytes brutos, no layout `.ram`/`.eeprom` do provedor, em
+**.local/state/cartridge/<SHA-256 da ROM>/save.ram** ou **save.eeprom** (`--state-dir` escolhe
+outra pasta). Memória nova começa em `$FF`, como no provedor. Um arquivo `.meta` registra o dono
+(hash da ROM, ou o perfil Mega-CD para a RAM de backup) e os SHA-256 atual e anterior; ele é
+substituído antes dos dados, ambos com substituição atômica e descarga em disco, de modo que uma
+gravação interrompida ainda é verificável. Tamanho errado, outro dono ou conteúdo que não bate
+com nenhum dos hashes param a sessão antes da execução, preservando o arquivo. Para trocar um
+save manualmente, use a importação do launcher ou apague também o `.meta`; um save sem registro
+(inclusive os gravados antes deste formato) é aceito. A máquina grava a
+memória alterada cerca de uma vez por segundo, no encerramento e em paradas AOT.
+
+`tests/cartridge_save_smoke.py` monta dois cartuchos sintéticos com código 68000 original: um
+declara SRAM de 8 KiB em bytes ímpares, incrementa um contador, executa uma rotina por uma janela
+de banco remapeada e confere que uma escrita protegida é ignorada; o outro controla uma EEPROM
+X24C01 bit a bit. Cada um é preparado, executado headless e executado de novo: o programa lê e
+atualiza o que a sessão anterior gravou. Saves corrompidos, curtos e de outro conteúdo são
+recusados intactos; um registro de gravação interrompida é aceito.
+
+```powershell
+python tests/cartridge_save_smoke.py --build build
+```
 
 Um `AOT_MISS` retorna código **3**. A imagem de RAM pode ser encontrada em `.local/discovery/<SHA-256 da ROM ou BIOS>/` para preparação offline e nova execução. `last-frame.ppm`, `last-audio.wav` (até 10 s de PCM estéreo a 48 kHz) e `session-result.json` são diagnósticos **locais**, não distribuídos.
 
@@ -229,7 +276,8 @@ completa é da versão USA 1.10; Japão 1.00p e Europa 1.00 estão qualificadas 
 CD Player; **Enter** também funciona sem disco. Selecione **OPTION** para memória.
 **F1** aciona Reset. A memória interna fica em `.local/state/<perfil>/backup.ram`,
 separada do cache AOT. Começa apagada; a própria BIOS faz a formatação. Saves com
-tamanho incorreto são preservados e recusados; a gravação usa substituição atômica.
+tamanho, dono ou integridade incorretos são preservados e recusados; a gravação usa
+substituição atômica com o registro `.meta` descrito em [Placas de cartucho e saves](#placas-de-cartucho-e-saves).
 Use uma sessão por diretório de estado; `--state-dir` permite armazenamento isolado.
 
 ```powershell
@@ -275,7 +323,7 @@ Valida execução nativa real, frames, PCM, recusa de ROM modificada e preserva�
 
 - Ampliar a compatibilidade com jogos diferentes e novas revisões de hardware.
 - Melhorar compilação de blocos AOT, código em RAM, bancos de memória e cache.
-- Implementar saves SRAM/EEPROM e validar controles físicos.
+- Validar saves SRAM/EEPROM com cartuchos comerciais e controles físicos.
 - **Mega-CD:** ampliar a cobertura do Sonic CD e outros jogos, código cell/dot, bancos e revisões, e precisão de CDD/CDC, PCM/CDDA e temporização.
 - **32X:** qualificar outros cartuchos e revisões; o perfil combinado Mega-CD + 32X continua pendente.
 - SVP, revisões regionais, Nomad, CDX, Wondermega, Mega-Tech, Mega Play e outras variantes verificadas.
