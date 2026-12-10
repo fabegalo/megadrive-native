@@ -33,6 +33,8 @@ def main():
     if package.is_relative_to(ROOT):
         parser.error('use a package installed outside the source tree')
     manifest = verify(package)
+    if args.work:
+        args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='mdn-package-', dir=args.work))
     data = work / 'data'
     python = package / 'tools/python/python.exe'

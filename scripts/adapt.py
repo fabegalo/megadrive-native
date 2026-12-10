@@ -13,7 +13,8 @@ if (a/'.git').exists() or not (a.parent/'ares-source.json').exists():
 else:
     sys.path.insert(0,str(root/'scripts'))
     from verify_package import verify_ares_export
-    verify_ares_export(a,lock['ares']['revision'])
+    rev=lock['ares']['revision']
+    verify_ares_export(a,rev)
 receipts={}
 def read(p): return (a/p).read_text(encoding='utf-8')
 def put(name,s,origin):
