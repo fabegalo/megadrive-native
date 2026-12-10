@@ -12,10 +12,13 @@ adaptations are recorded in deps.lock.json and build/adapted/adaptation.json.
 | qon and qoi2, Roger Sanders; QOI by Dominic Szablewski | MIT | Provider image helper dependency |
 | SLJIT, Zoltan Herczeg | BSD-2-Clause | Provider type/link dependency; SH-2 JIT is disabled, including the cartridge-32X AOT profile |
 | xxHash, Yann Collet | BSD-2-Clause | Provider support dependency |
+| sse2neon, SSE2NEON Contributors | MIT | Provider header for ARM64 builds |
 
 Complete aggregate notices accompany the source in external/ares/LICENSE.
-Per-file notices in the fixed submodule remain applicable. A binary package must
-include all applicable texts; no redistributable binary package is produced yet.
+Per-file notices in the fixed submodule remain applicable. Release packages carry an
+exported subset of the pinned ares sources for offline preparation (listed with Git
+blob ids in `external/ares-source.json`), with `external/ares/LICENSE` and every
+per-file notice unchanged.
 
 The original 68000, Z80 and SH-2 opcode executors are excluded from the machine's
 execution path. Static translations use their ISC-licensed instruction semantics,
@@ -36,8 +39,30 @@ the project license grants no rights to distribute those originals or derivative
 
 ## Desktop launcher
 
-The optional launcher in launcher/ uses Qt 6 (Core, Gui, Qml, Quick, Quick
-Controls and Svg), The Qt Company and contributors, under the LGPL-3.0. It links
-Qt dynamically and is not built when Qt is absent; Qt is not vendored or fetched.
-A binary package that ships the Qt libraries must include their license texts and
-allow them to be replaced. The launcher's own code and artwork are BSD-3-Clause.
+The optional launcher in launcher/ uses Qt 6 (Core, Gui, Network, OpenGL, Qml,
+Quick, Quick Controls, Quick Dialogs, Quick Effects, Quick Layouts, Quick Shapes,
+Labs FolderListModel and Svg, plus the image-format plugins), The Qt Company and
+contributors, under the LGPL-3.0. It links Qt dynamically and is not built when Qt
+is absent; Qt is not vendored in the repository. The launcher's own code and
+artwork are BSD-3-Clause.
+
+## Binary packages
+
+Release packages are built by [GitHub Actions](.github/workflows/ci.yml) from a tagged
+commit and contain, besides own code and the ares subset above:
+
+| Component | License | Notices in the package |
+| --- | --- | --- |
+| Qt 6.8.3 libraries and plugins | LGPL-3.0, with third-party code under the licenses in its `LICENSES/` | `licenses/Qt/<module>/` (license texts and `ATTRIBUTIONS.txt` from Qt's `qt_attribution.json`); `licenses/Qt/SOURCES.txt` lists the exact source archives and SHA-256 |
+| Python 3.15 embeddable distribution (Windows) | PSF License 2.0 and the licenses of its bundled libraries | `licenses/Python/LICENSE.txt` |
+| CMake 3.31 (Windows) | BSD-3-Clause and its bundled libraries (curl, libarchive, liblzma, librhash, libuv, nghttp2, zlib, zstd, KWSys) | `licenses/CMake/` |
+| Ninja (Windows) | Apache-2.0 | `licenses/Ninja/LICENSE.txt` |
+| Microsoft Visual C++ runtime DLLs (Windows) | Visual Studio redistribution terms | `licenses/Microsoft/Redist.txt` |
+
+Tool archives are downloaded from their official releases and checked against the SHA-256
+pins in [deps.lock.json](deps.lock.json). The Qt libraries are separate DLLs/shared objects
+beside the launcher and can be replaced by a compatible Qt build; Qt sources are obtainable
+from the URLs in `SOURCES.txt`. Packages do not contain the Microsoft C++ Build Tools,
+Windows SDK or LLVM; users install them to prepare games. Packages never contain games,
+BIOS, firmware, saves, captured RAM, compiler profiles or generated translations;
+`scripts/verify_package.py` refuses them.

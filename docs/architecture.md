@@ -402,12 +402,48 @@ launcher/ is a Qt 6 Quick application (C++20, QML) built when Qt 6.4+ is found
 Identification runs launcher/probe.py, which imports scripts/megadrive.py's
 inspect and inspect_disc and prints one JSON record per file without writing.
 Prepare and Play start one CLI process at a time with the selected Mega-CD BIOS
-or 32X boot ROM folder and the configured build directory; stages come from the
-CLI's echoed commands and Ninja progress, and exit code 3 is an unprepared-code
-stop. Cancelling ends the process tree. The library and settings are atomic JSON
-files in .local/launcher. The selected Mega-CD BIOS region chooses the session
+or 32X boot ROM folder and the CLI's build directory (or one chosen in Settings);
+stages come from the CLI's echoed commands and Ninja progress, and exit code 3 is an
+unprepared-code stop. Cancelling ends the process tree. The library and settings are
+atomic JSON files in `<data>/launcher` (`.local/launcher` in a checkout). The selected Mega-CD BIOS region chooses the session
 profile; the cartridge header region chooses the cartridge profile. Save import/export
-works on the machine's own save files and rewrites the `.meta` record; controller type
+works on the machine's own save files, keeps the previous save as a timestamped `.bak`
+and rewrites the `.meta` record; controller type
 and key bindings are passed through the CLI's --pad and --keymap. Linux/macOS lack interactive guest adapters, so Play is
 disabled there. Synthetic tests drive the real window offscreen; they qualify the
 launcher only, not game compatibility.
+
+## Binary distribution
+
+`VERSION` is the single version source: CMake (project, launcher `LAUNCHER_VERSION`,
+`mdn-machine --version` and the session result's `version`), `megadrive.py --version`,
+the preparation key (VERSION is one of its hashed sources), package names, manifests,
+the About page and release tags all read it. `scripts/package.py` builds one archive per
+OS/architecture on its own native CI runner. The archive holds the launcher, the CLI
+scripts, the runtime sources, an exported subset of the pinned ares tree (raw Git blobs
+listed in `external/ares-source.json`; `adapt.py` verifies every blob id when no `.git`
+exists, so build-local adaptations still start from the exact pin, and the cartridge
+board catalogue in `mia/medium` is part of it) and, on Windows, Python, CMake, Ninja and
+the C++ runtime from hash-pinned official archives. `verify_package.py` checks the exact
+file set, SHA-256 of every file, binary architecture, the ares export and the absence of
+cartridges, discs, BIOS/firmware, saves, captured RAM, caches and diagnostics.
+
+A package root is identified by `package-manifest.json` and is read-only. All writable
+data goes to `MDN_DATA_DIR` (default `%LOCALAPPDATA%\megadrive-native`, Linux
+`~/.local/share/megadrive-native`, macOS `~/Library/Application Support/megadrive-native`):
+`build/`, `aot/`, `state/`, `discovery/`, `catalog/`, `content/` and `launcher/`. The CLI
+configures `build/` itself on the first preparation (Ninja and Clang from PATH; the
+launcher puts the package's `tools/` first and loads the Visual Studio developer
+environment on Windows). A new version replaces the package folder and keeps the data;
+the version in the preparation key forces one rebuild of prepared machines. Captured RAM
+variants in `discovery/` survive updates and stay inputs of capture-based preparation;
+cold preparation ignores them. Preparation still runs only from the launcher or CLI
+before a session, never from a running machine.
+
+The update check (`scripts/update.py`) only reads GitHub Releases and orders
+`alpha < beta < rc < stable`; it downloads nothing. A platform is published only when it
+has an interactive host adapter (Windows today) and its CI build, tests, package
+verification and clean-install smoke pass; other platforms remain CI candidates until
+their adapters are proposed and validated. `release_manifest.py` records, per platform,
+whether it compiled and passed tests, whether it was published, and whether execution
+with original software was validated (Windows x64 only for this release).
