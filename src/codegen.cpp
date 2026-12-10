@@ -75,8 +75,10 @@ int main(int argc, char **argv) {
     auto out = std::filesystem::u8path(argv[2]);
     std::filesystem::create_directories(out);
     const std::string profile = argc > 4 ? argv[4] : "md-ntsc-u-no-tmss";
+    const bool tmssProfile = profile == "md-ntsc-u-tmss" || profile == "md-ntsc-j-tmss" ||
+                             profile == "md-pal-tmss";
     if (profile != "md-ntsc-u-no-tmss" && profile != "md-ntsc-j-no-tmss" &&
-        profile != "md-pal-no-tmss" && profile != "mega-cd-ntsc-u" &&
+        profile != "md-pal-no-tmss" && !tmssProfile && profile != "mega-cd-ntsc-u" &&
         profile != "mega-cd-ntsc-j" && profile != "mega-cd-pal" && profile != "mega-cd2-ntsc-u" &&
         profile != "mega-cd2-ntsc-j" && profile != "mega-cd2-pal" && profile != "32x-ntsc-u")
       throw std::runtime_error("unsupported machine profile");
@@ -90,8 +92,17 @@ int main(int argc, char **argv) {
         ((profile.starts_with("mega-cd") || profile == "32x-ntsc-u") && board == "realtec") ||
         (profile.starts_with("mega-cd") && board != "none"))
       throw std::runtime_error("invalid cartridge board descriptor");
-    std::vector<unsigned char> vectors;
-    if (profile == "32x-ntsc-u") {
+    std::vector<unsigned char> vectors, tmss;
+    std::string tmssSha256;
+    if (tmssProfile) {
+      if (argc != 7)
+        throw std::runtime_error("TMSS profiles require the console's original TMSS ROM");
+      std::ifstream input(std::filesystem::u8path(argv[6]), std::ios::binary);
+      tmss.assign(std::istreambuf_iterator<char>(input), {});
+      if (tmss.size() != 2048)
+        throw std::runtime_error("TMSS ROM must be 2048 bytes");
+      tmssSha256 = nall::Hash::SHA256(tmss).digest().data();
+    } else if (profile == "32x-ntsc-u") {
       if (argc != 7)
         throw std::runtime_error("32X requires original vector ROM");
       std::ifstream input(std::filesystem::u8path(argv[6]), std::ios::binary);
@@ -257,6 +268,14 @@ int main(int argc, char **argv) {
     for (auto [pc, op] : ops)
       cpp << "{" << op << ",mdn68k_" << op << "},\n";
     cpp << "};\n";
+    // The TMSS ROM shows at $000000-$3FFFFF (mirrored every 2 KiB) until $A14101 maps the cartridge.
+    cpp << "static const Entry tmssEntries[]={";
+    for (unsigned i = 0; i < tmss.size(); i += 2) {
+      unsigned op = tmss[i] << 8 | tmss[i + 1];
+      cpp << "{" << op << ",mdn68k_" << op << "},";
+    }
+    cpp << "{0,nullptr}};\n";
+    cpp << "const char* mdn::tmss_sha256(){return \"" << tmssSha256 << "\";}\n";
     cpp << "static const Entry vectorEntries[]={";
     for (unsigned i = 0; i < vectors.size(); i += 2) {
       unsigned op = vectors[i] << 8 | vectors[i + 1];
@@ -321,8 +340,10 @@ int main(int argc, char **argv) {
            "Entry* e=nullptr;unsigned address=pc;"
            "if(MegaCD() && pc<0x400000)address=pc&~0x1c0000;"
            // Base cartridges: the live board decodes banks and save memory before the guard.
-           "if(!MegaCD() && !Mega32X())address=pc<0x400000 && cartridge.board ? "
-           "unsigned(cartridge.board->codeOffset(pc)) : unmappedCode;"
+           "if(!MegaCD() && !Mega32X()){if(pc<0x400000 && !cpu.io.romEnable){address=unmappedCode;"
+           "if(std::size(tmssEntries)==1025)e=&tmssEntries[(pc>>1)&1023];}else "
+           "address=pc<0x400000 && cartridge.board ? "
+           "unsigned(cartridge.board->codeOffset(pc)) : unmappedCode;}"
            "if(Mega32X()){"
            "address=m32xCartridgeCode(pc,m32x.io.adapterEnable,m32x.dreq.vram,m32x.io.romBank);"
            "if(m32x.io.adapterEnable && pc<0x100)e=&vectorEntries[pc/2];}"

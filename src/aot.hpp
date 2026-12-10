@@ -22,6 +22,7 @@ void sh2_bus_write_byte(ares::SH2 &cpu, std::uint32_t address, std::uint32_t val
 void sh2_bus_write_word(ares::SH2 &cpu, std::uint32_t address, std::uint32_t value);
 void sh2_bus_write_long(ares::SH2 &cpu, std::uint32_t address, std::uint32_t value);
 const char *firmware_sha256(unsigned role);
+const char *tmss_sha256();  // the console TMSS boot ROM of -tmss profiles, or ""
 [[noreturn]] void missing(const char *cpu, std::uint32_t pc);
 extern std::uint64_t m68k_retired, sub68k_retired, z80_retired;
 extern std::uint64_t shm_retired, shs_retired;

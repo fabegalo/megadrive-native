@@ -5,8 +5,11 @@ def sha(data):return hashlib.sha256(data).hexdigest()
 # Mega-CD console profile -> required BIOS header region; each profile is qualified separately.
 # Model 2 units carry the "CD2 BOOT ROM" with a "<region> 2" header; CDX/Multi-Mega are other units.
 MEGA_CD={'mega-cd-ntsc-u':'U','mega-cd-ntsc-j':'J','mega-cd-pal':'E','mega-cd2-ntsc-u':'U 2','mega-cd2-ntsc-j':'J 2','mega-cd2-pal':'E 2'}
-# Base cartridge consoles without TMSS; the region (and PAL's 50 Hz clocks) is an explicit choice.
-CARTRIDGE={'md-ntsc-u-no-tmss':'NTSC-U','md-ntsc-j-no-tmss':'NTSC-J','md-pal-no-tmss':'PAL'}
+# Base cartridge consoles; the region (and PAL's 50 Hz clocks) is an explicit choice.
+# -tmss profiles boot through the console's own TMSS ROM, supplied by the user (--tmss).
+CARTRIDGE={'md-ntsc-u-no-tmss':'NTSC-U','md-ntsc-j-no-tmss':'NTSC-J','md-pal-no-tmss':'PAL',
+           'md-ntsc-u-tmss':'NTSC-U','md-ntsc-j-tmss':'NTSC-J','md-pal-tmss':'PAL'}
+TMSS_PROFILES={'md-ntsc-u-tmss','md-ntsc-j-tmss','md-pal-tmss'}
 
 # Serial EEPROM types modeled by the pinned provider's M24C device, with their byte capacity.
 # The Xicor X24C02 speaks the standard 24C02 protocol (device select + 8-bit word address),
@@ -83,6 +86,14 @@ def board_descriptor(board):
     if not s:return 'none'
     if s['type']=='sram':return f"sram:{s['mode']}:{s['address']}:{s['size']}:{int(s['enable'])}"
     return f"eeprom:{PROVIDER_CHIP.get(s['chip'],s['chip'])}:{s['address']}:{s['size']}:{s['rsda']}:{s['wsda']}:{s['wscl']}"
+
+def inspect_tmss(path):
+    path=pathlib.Path(path).resolve();data=path.read_bytes()
+    if len(data)!=2048:raise ValueError('TMSS ROM must be a raw 2048-byte image')
+    if len(set(data))<2:raise ValueError('Invalid blank TMSS ROM')
+    pc=int.from_bytes(data[4:8],'big')
+    if pc%2 or pc<8 or pc>=2048:raise ValueError('Invalid TMSS reset vector/byte order')
+    return {'path':str(path),'size':2048,'sha256':sha(data)}
 
 def inspect_32x_firmware(directory):
     directory=pathlib.Path(directory).resolve()
@@ -200,11 +211,12 @@ def validate_variants(directory):
         data=image.read_bytes()
         if len(data)!=(4096 if cache else 65536) or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured SH-2 variant hash/size mismatch')
 
-def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None,cold=False):
+def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None,cold=False,tmss=None):
     content=inspect(path,profile);build=build.resolve()
     # board: test fixtures only (synthetic ROMs absent from the provider catalogue)
     if board is not None:content['board']=board
     if (profile=='32x-ntsc-u') != bool(firmware):raise ValueError('32X requires three verified original boot ROMs')
+    if (profile in TMSS_PROFILES) != bool(tmss):raise ValueError("TMSS profiles (and only they) require the console's original TMSS ROM")
     compiler=compiler_identity(build)
     write_compiler_stamp(build,compiler)
     run([cmake(),'--build',build,'--target','mdn-codegen','--parallel','4'])
@@ -221,6 +233,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     key['disc_sha256']=disc['sha256'] if disc else None
     key['firmware']={role:{k:e[k] for k in ('size','sha256')} for role,e in firmware.items()} if firmware else None
     key['board']=board_descriptor(content.get('board'))
+    key['tmss']={k:tmss[k] for k in ('size','sha256')} if tmss else None
     key['cold']=cold
     directory=ROOT/'.local/aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')
@@ -231,7 +244,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
         p=directory/name
         if p.exists():native_ops[name]=(p.read_bytes(),p.stat().st_mtime_ns)
     if firmware:(directory/'firmware.json').write_text(json.dumps(firmware,indent=2))
-    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
+    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])+([tmss['path']] if tmss else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
     for name,args in generators:
         f=directory/name;old=f.read_bytes() if f.exists() else None;stamp=f.stat().st_mtime_ns if f.exists() else None
         run(args)
@@ -242,7 +255,8 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     if inspect(content['path'],profile)['sha256']!=content['sha256']:raise ValueError('Content changed during preparation')
     if board is None and inspect(content['path'],profile).get('board')!=content.get('board'):raise ValueError('Cartridge board identification changed during preparation')
     if firmware and inspect_32x_firmware(pathlib.Path(firmware['vector']['path']).parent)!=firmware:raise ValueError('32X firmware changed during preparation')
-    receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp',directory/'static-analysis.json',*sorted(directory.glob('static-*.bin'))]}}
+    if tmss and inspect_tmss(tmss['path'])!=tmss:raise ValueError('TMSS ROM changed during preparation')
+    receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'tmss':tmss,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp',directory/'static-analysis.json',*sorted(directory.glob('static-*.bin'))]}}
     receipt['static_analysis']=json.loads((directory/'static-analysis.json').read_text())
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
     run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix()])
@@ -267,6 +281,7 @@ def main():
     parser.add_argument('--profile',choices=[*CARTRIDGE,*MEGA_CD,'32x-ntsc-u'],default='md-ntsc-u-no-tmss')
     parser.add_argument('--firmware-dir',type=pathlib.Path,default=ROOT/'content/bios/32x')
     parser.add_argument('--disc',type=pathlib.Path)
+    parser.add_argument('--tmss',type=pathlib.Path,help="the console's original 2 KiB TMSS ROM (-tmss profiles)")
     parser.add_argument('--state-dir',type=pathlib.Path)
     parser.add_argument('--input-script',type=pathlib.Path)
     parser.add_argument('--audio-start-frame',type=int,default=0)
@@ -279,6 +294,7 @@ def main():
     if a.disc and a.profile not in MEGA_CD:raise ValueError('A disc requires the Mega-CD profile')
     disc=inspect_disc(a.disc) if a.disc else None
     firmware=inspect_32x_firmware(a.firmware_dir) if a.profile=='32x-ntsc-u' else None
+    tmss=inspect_tmss(a.tmss) if a.tmss else None
     if a.frames<0 or a.frames>36000:raise ValueError('Frame limit must be 0..36000')
     if not 0<=a.audio_start_frame<=36000:raise ValueError('Audio capture frame must be 0..36000')
     if a.command=='import':
@@ -286,8 +302,9 @@ def main():
         if disc:(directory/(disc['sha256']+'.json')).write_text(json.dumps(disc,indent=2))
         if firmware:
             for e in firmware.values():(directory/(e['sha256']+'.json')).write_text(json.dumps(e,indent=2))
+        if tmss:(directory/(tmss['sha256']+'.json')).write_text(json.dumps(tmss,indent=2))
         print(json.dumps({'bios':content,'disc':disc} if disc else content,indent=2));return 0
-    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc,firmware,cold=a.cold)
+    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc,firmware,cold=a.cold,tmss=tmss)
     print('Prepared:',directory,flush=True)
     if a.disc and inspect_disc(a.disc)!=disc:raise ValueError('Disc changed during preparation')
     if a.command=='prepare':return 0
@@ -297,6 +314,9 @@ def main():
     if firmware:
         if inspect_32x_firmware(a.firmware_dir)!=firmware:raise ValueError('32X firmware changed before launch')
         for role in ('vector','master','slave'):args+=['--firmware-'+role,firmware[role]['path']]
+    if tmss:
+        if inspect_tmss(a.tmss)!=tmss:raise ValueError('TMSS ROM changed before launch')
+        args+=['--firmware-tmss',tmss['path']]
     if a.disc:
         (directory/'disc-receipt.json').write_text(json.dumps(disc,indent=2))
         args+=['--disc',a.disc.resolve()]

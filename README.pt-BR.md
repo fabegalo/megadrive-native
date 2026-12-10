@@ -29,8 +29,8 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 
 | Área | Implementação e evidência | Ainda não validado |
 | --- | --- | --- |
-| **Perfil** | Mega Drive base NTSC-U/NTSC-J/PAL, 32X NTSC-U, Mega-CD NTSC-U/NTSC-J/PAL, sem TMSS; BIOS USA 1.10 validada, Japão 1.00p e Europa 1.00 headless | TMSS, modelos e revisões diferentes |
-| **CPU** | 68000 principal, segundo 68000, Z80 e dois SH-2 preparados offline; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
+| **Perfil** | Mega Drive base NTSC-U/NTSC-J/PAL (TMSS opcional com a ROM do usuário), 32X NTSC-U, Mega-CD NTSC-U/NTSC-J/PAL Model 1 e Model 2; BIOS USA 1.10 validada, Japão 1.00p, Europa 1.00 e USA 2.00w headless | Tela TMSS original, CDX e outras revisões |
+| **CPU** | 68000 principal, segundo 68000, Z80 e dois SH-2 preparados offline, inclusive a frio por análise estática; Word RAM linear com propriedade/bancos e variantes verificadas | Todos os cartuchos/CDs, código cell/dot e bancos dinâmicos genéricos |
 | **Vídeo/áudio** | VDP original e adicional do 32X em software, FM/PSG, PCM, CD-DA e PWM usando hardware [ares](https://github.com/ares-emulator/ares) fixado (ISC) | Paridade integral com console físico |
 | **Entrada** | Teclado remapeável, controle de 3 ou 6 botões e adaptador Windows XInput | Controle físico e outras plataformas |
 | **Conteúdo** | ROM/BIOS somente leitura, CUE/BINARY, SHA-256, cache AOT, RAM de backup Mega-CD e SRAM/EEPROM de cartucho persistentes com registro de integridade | Saves de cartuchos comerciais (validados só com programas sintéticos) |
@@ -205,7 +205,7 @@ Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`
 
 As pastas podem ser criadas após o clone; os originais não são modificados. Resultados compilados e diagnósticos ficam em `.local/` e outras pastas locais ignoradas.
 
-Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start; com seis botões, **A/S/D** são X/Y/Z e **Shift** é Mode. `--keymap Up=87,A=74` remapeia teclas (códigos virtuais do Windows) e `--pad 3|6` força o controle, que de outro modo é de seis botões no 32X e em cartuchos cujo campo de dispositivos do cabeçalho lista `6`. `--profile md-ntsc-j-no-tmss` ou `md-pal-no-tmss` seleciona console japonês ou europeu de 50 Hz. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
+Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start; com seis botões, **A/S/D** são X/Y/Z e **Shift** é Mode. `--keymap Up=87,A=74` remapeia teclas (códigos virtuais do Windows) e `--pad 3|6` força o controle, que de outro modo é de seis botões no 32X e em cartuchos cujo campo de dispositivos do cabeçalho lista `6`. `--profile md-ntsc-j-no-tmss` ou `md-pal-no-tmss` seleciona console japonês ou europeu de 50 Hz. `--profile md-ntsc-u-tmss` (ou `md-ntsc-j-tmss`, `md-pal-tmss`) com `--tmss caminho/tmss.bin` inicia pela ROM TMSS de 2 KiB do seu console, cujo hash entra na chave de preparação e é conferido de novo ao iniciar; o código dela usa a tabela 68000 preparada e a rotina copiada para a RAM é um programa capturado como qualquer outro. `tests/tmss_smoke.py` exercita esse caminho com uma ROM de boot sintética escrita para o teste; sem uma ROM TMSS original disponível, a tela de boot original não foi qualificada. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
 
 ### Placas de cartucho e saves
 

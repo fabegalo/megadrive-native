@@ -28,8 +28,9 @@ generated translation or captured RAM is distributed.
 
 ## Current scope
 
-The exposed profiles are base NTSC-U/NTSC-J/PAL cartridges, experimental NTSC-U/NTSC-J/PAL Mega-CD and cartridge 32X,
-without TMSS, on Windows x64. Software VDP, FM/PSG, buses, controllers and timing use pinned ISC-licensed
+The exposed profiles are base NTSC-U/NTSC-J/PAL cartridges, experimental NTSC-U/NTSC-J/PAL Mega-CD
+(Model 1 and Model 2 BIOS) and cartridge 32X, without TMSS unless you supply your console's TMSS
+ROM, on Windows x64. Software VDP, FM/PSG, buses, controllers and timing use pinned ISC-licensed
 [ares](https://github.com/ares-emulator/ares) hardware. The 68000 and Z80 session
 hooks, including the Mega-CD's second 68000 and both 32X SH-2 contexts, use prepared native operations. A missing translation stops explicitly;
 there is no instruction-interpreter or JIT fallback for these CPUs.
@@ -238,7 +239,12 @@ A/B/C, Enter = Start; with the six-button pad, A/S/D = X/Y/Z and Shift = Mode.
 `--keymap Up=87,A=74` rebinds keys (Windows virtual-key codes) and `--pad 3|6` overrides
 the controller, which is otherwise six-button for 32X and for cartridges whose header
 device field lists `6`. `--profile md-ntsc-j-no-tmss` or `md-pal-no-tmss` selects a
-Japanese or 50 Hz European console. XInput controller 1 is supported by the Windows adapter;
+Japanese or 50 Hz European console. `--profile md-ntsc-u-tmss` (or `md-ntsc-j-tmss`,
+`md-pal-tmss`) with `--tmss path/to/tmss.bin` boots through the console's own 2 KiB TMSS ROM,
+which is hashed into the preparation key and checked again at launch. Its code runs from the
+prepared 68000 table; the routine it copies to RAM is a captured program like any other. The
+path is exercised by `tests/tmss_smoke.py` with a synthetic boot ROM written for the test; no
+original TMSS ROM was available, so the original boot screen is not qualified. XInput controller 1 is supported by the Windows adapter;
 physical-device behavior requires separate validation.
 
 ### Cartridge boards and saves

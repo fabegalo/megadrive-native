@@ -184,7 +184,7 @@ struct Session : ares::Platform {
   std::vector<Node::Audio::Stream> streams;
   bool megaCD = false;
   bool mega32X = false;
-  std::filesystem::path firmware[3];
+  std::filesystem::path firmware[3], tmss;
   std::filesystem::path stateDirectory;
   std::string backupLoadedHash, backupHash;
   mdn::SaveStore save;
@@ -305,6 +305,18 @@ struct Session : ares::Platform {
       }
     } else if (!firmware[0].empty() || !firmware[1].empty() || !firmware[2].empty())
       throw std::runtime_error("32X boot ROMs require a 32X native module");
+    const bool tmssProfile = profile == "md-ntsc-u-tmss" || profile == "md-ntsc-j-tmss" ||
+                             profile == "md-pal-tmss";
+    if (tmssProfile) {
+      if (tmss.empty() || std::filesystem::file_size(tmss) != 2048)
+        throw std::runtime_error("TMSS profile requires the console's original 2048-byte TMSS ROM");
+      std::ifstream input(tmss, std::ios::binary);
+      std::vector<unsigned char> data(std::istreambuf_iterator<char>(input), {});
+      if (data.size() != 2048 || Hash::SHA256(data).digest() != mdn::tmss_sha256())
+        throw std::runtime_error("TMSS ROM hash differs from prepared module");
+      systemPak->append("tmss.rom", std::span<const u8>(data));
+    } else if (!tmss.empty())
+      throw std::runtime_error("A TMSS ROM requires a TMSS native module");
     if (!disc.empty() && !megaCD)
       throw std::runtime_error("Disc requires a Mega-CD native module");
     if (megaCD) {
@@ -323,9 +335,9 @@ struct Session : ares::Platform {
       systemPak->append("backup.ram", std::span<const u8>(bytes));
     } else {
       cartPak->setAttribute("title", "Original cartridge");
-      cartPak->setAttribute("region", profile == "md-ntsc-j-no-tmss" ? "NTSC-J"
-                                      : profile == "md-pal-no-tmss"  ? "PAL"
-                                                                     : "NTSC-U");
+      cartPak->setAttribute("region", profile.starts_with("md-ntsc-j") ? "NTSC-J"
+                                      : profile.starts_with("md-pal")  ? "PAL"
+                                                                       : "NTSC-U");
       cartPak->setAttribute("bootable", "true");
       if (mega32X)
         cartPak->setAttribute("mega32x", "true");
@@ -338,12 +350,12 @@ struct Session : ares::Platform {
                          : megaCD && profile.ends_with("-pal")  ? "[Sega] Mega CD (PAL)"
                          : megaCD                    ? "[Sega] Mega CD (NTSC-U)"
                          : mega32X                   ? "[Sega] Mega 32X (NTSC-U)"
-                         : profile == "md-ntsc-j-no-tmss" ? "[Sega] Mega Drive (NTSC-J)"
-                         : profile == "md-pal-no-tmss"    ? "[Sega] Mega Drive (PAL)"
+                         : profile.starts_with("md-ntsc-j") ? "[Sega] Mega Drive (NTSC-J)"
+                         : profile.starts_with("md-pal")    ? "[Sega] Mega Drive (PAL)"
                                                           : "[Sega] Mega Drive (NTSC-U)";
     if (!MegaDrive::load(node, system))
       throw std::runtime_error("machine load failed");
-    MegaDrive::option("TMSS", "false");
+    MegaDrive::option("TMSS", tmssProfile ? "true" : "false");
     if (!disc.empty()) {
       auto image = vfs::cdrom::open(std::filesystem::absolute(disc).generic_string().c_str());
       if (!image)
@@ -494,7 +506,7 @@ int main(int argc, char **argv) {
     std::filesystem::path inputRecording;
     std::string pad = "auto", keymap;
     std::filesystem::path disc;
-    std::filesystem::path firmware[3];
+    std::filesystem::path firmware[3], tmss;
     unsigned audioStartFrame = 0;
     for (int i = 3; i < argc; i++) {
       if (std::string(argv[i]) == "--headless")
@@ -522,6 +534,8 @@ int main(int argc, char **argv) {
         firmware[0] = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--firmware-master" && i + 1 < argc)
         firmware[1] = std::filesystem::u8path(argv[++i]);
+      else if (std::string(argv[i]) == "--firmware-tmss" && i + 1 < argc)
+        tmss = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--firmware-slave" && i + 1 < argc)
         firmware[2] = std::filesystem::u8path(argv[++i]);
       else if (std::string(argv[i]) == "--audio-start-frame" && i + 1 < argc) {
@@ -553,6 +567,7 @@ int main(int argc, char **argv) {
       session.host.keys[pair.substr(0, at)] = code;
     }
     std::copy(std::begin(firmware), std::end(firmware), std::begin(session.firmware));
+    session.tmss = tmss;
     session.stateDirectory = stateDirectory;
     session.audioStartFrame = audioStartFrame;
     if (!inputRecording.empty())

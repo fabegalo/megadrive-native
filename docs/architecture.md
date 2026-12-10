@@ -130,7 +130,14 @@ DMA workaround from genrecomp is integrated.
 
 The exposed profiles are non-TMSS NTSC-U/NTSC-J/PAL base cartridges (md-ntsc-u-no-tmss,
 md-ntsc-j-no-tmss, md-pal-no-tmss selecting the provider's console, clocks and frame rate),
-experimental Mega-CD and 32X. Only the NTSC-U Golden Axe path is qualified with recorded
+their TMSS counterparts (md-ntsc-u-tmss, md-ntsc-j-tmss, md-pal-tmss), experimental Mega-CD and
+32X. A TMSS profile takes the user's 2 KiB TMSS ROM as a preparation input (size and SHA-256 in
+the key and receipt, checked again by the session) and enables the provider's TMSS option: the
+ROM decodes at $000000-$3FFFFF until $A14101 maps the cartridge, so the generated dispatch
+guards against a table built from that ROM while the provider's romEnable is clear. Code the
+ROM copies to RAM follows the normal capture/offline path. tests/tmss_smoke.py covers the path
+with a synthetic boot ROM (VDP unlock at $A14000, RAM stub, cartridge mapping) and refuses a
+different ROM at launch; no original TMSS ROM has been run. Only the NTSC-U Golden Axe path is qualified with recorded
 frames; the other cartridge regions run that same title headless without frame hashes.
 The original USA 1.10 BIOS is qualified for boot, CD Player and memory formatting.
 Mega-CD region is an explicit profile (mega-cd-ntsc-u, mega-cd-ntsc-j, mega-cd-pal) that
@@ -153,7 +160,7 @@ blocks) by tests/megacd_smoke.py; it boots Sonic CD USA from its CD Player into 
 movie with CD-DA output. With an empty tray its CD Player showed NO DISC and ignored the pad in
 these runs, so its memory screens are reached with the user's disc mounted; whether that matches
 the physical unit is not established. Other Model 2 revisions are boot-only evidence.
-PAL, TMSS boot ROMs and model/revision-specific digital and analog behavior need explicit
+PAL, original TMSS boot ROMs and model/revision-specific digital and analog behavior need explicit
 qualification. TecToy PAL-M must not be inferred from a generic PAL 50 Hz profile.
 
 Mega-CD uses the same machine's second native 68000, original BIOS image,
