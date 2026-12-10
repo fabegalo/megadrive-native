@@ -267,6 +267,80 @@ It is not exposed or qualified by the separate Mega-CD and cartridge-32X profile
 32X bus contention, framebuffer access and SH-2 address-error approximations in
 the pinned provider remain fidelity limitations; no real-hardware conformance is claimed.
 
+### Proposal awaiting approval: SVP (SSP1601) native AOT
+
+Not implemented; Virtua Racing stays refused at import until this is approved.
+
+- Hardware in the pinned provider (`md/cartridge/board/svp.cpp`, `component/processor/ssp1601`):
+  one SSP1601 DSP thread at 23 MHz beside the 68000, 1 Ki-word internal IRAM, 64 Ki-word
+  cartridge DRAM, programmable-memory (PM0-PM4) and XST mailbox registers, and the DRAM
+  windows/DMA the 68000 and VDP read. Its program space is word addressed: `$0000-$03FF`
+  IRAM (writable), `$FC00-$FFFF` the chip's internal ROM, everything else cartridge ROM words.
+- Firmware: the provider needs the SVP internal ROM (`svp.rom`). It is proprietary and absent
+  locally; a profile would require the user's dump with a validated size and hash in the
+  cache key, exactly like the 32X boot ROMs. Nothing is substituted.
+- Translation: a fourth offline compiler (`scripts/ssp_codegen.py`, same shape as the SH-2
+  one) specializes each 16-bit opcode word, and its immediate extension word when present,
+  into calls to the pinned SSP1601 semantic helpers (`readPR1`, ALU, pointer modes, PM/XST
+  accesses). Entries are bound to program address plus expected word(s): immutable for
+  cartridge and internal ROM, guarded writable variants for IRAM. A build-local adaptation
+  replaces `SSP1601::instruction()` in `SVP::main()` with `mdn::step_ssp()`; interrupts,
+  `step()` wait states, DRAM/PM side effects and the scheduler stay in the provider.
+- Cold preparation: IRAM is filled by the SSP itself from ROM through PM registers; the
+  lockstep probe approach used for 68000/Z80 extends to an SSP probe seeded with the ROM,
+  so the IRAM programs Virtua Racing installs can be prepared before the first session.
+  Unknown IRAM contents still stop with AOT_MISS.
+- Evidence plan: deterministic frame/audio/register hashes for title, attract and first race,
+  plus SSP retired-instruction counts and DRAM hashes compared across repeated runs.
+- Decision requested: add the SSP1601 as an AOT CPU family, accept `svp.rom` as a
+  firmware input and expose the SVP board. No other architecture changes.
+
+### Proposal awaiting approval: Mega-CD + 32X in one machine
+
+Not implemented. The pinned provider already defines `[Sega] Mega CD 32X (NTSC-J/NTSC-U/PAL)`,
+which sets both `MegaCD()` and `Mega32X()` on the same system node. The proposal exposes
+that node; it adds no second engine, scheduler or device copy.
+
+- CPUs (five contexts, one process): main 68000 and Z80 (master clock
+  53.69 MHz NTSC / 53.20 MHz PAL divided by 7 and 15), Mega-CD sub-68000 (12.5 MHz from the Mega-CD's own oscillator), master and slave
+  SH7604 (3× the 68000 clock). All keep their existing native dispatchers.
+- Communication: main↔sub through the gate array (`$A12000-$A1202F` flags, command/status
+  words, Word RAM 2M/1M ownership); main↔SH-2 through the 32X system registers
+  (`$A15100-$A1512F` ports, DREQ FIFO, command interrupts); Z80 through its bus window.
+- Bus arbitration: the provider's main bus already decodes `$000000-$3FFFFF` to the Mega-CD
+  when no bootable cartridge is present, `$800000-$9FFFFF` to the 32X adapter, and keeps the
+  32X vector overlay. Native 68000 dispatch must apply the same order: 32X vector overlay
+  (adapter enabled), then Mega-CD BIOS/program-RAM window/Word RAM physical pages. The SH-2
+  cartridge window reaches whatever the 68000 bus decodes there (the Mega-CD side); SH-2
+  instruction fetches from it need address-to-physical-page mapping with ownership checks,
+  as Word RAM already has for the 68000s, or they stop explicitly.
+- Clocks and synchronization: the provider's scheduler and thread clocks unchanged; the
+  existing SH-2 polling folds and sub-CPU waits keep their synchronization bounds.
+- Video: Mega Drive VDP plus the 32X VDP composited by the 32X (priority bit), Mega-CD
+  stamp/rotation output reaching the VDP only through Word RAM DMA; one output frame.
+- Audio: YM2612/PSG, Mega-CD RF5C164 PCM, CD-DA through the CDD/DAC path and 32X PWM, all
+  mixed by the provider into the one host stream.
+- Firmware: one Mega-CD BIOS (Model 1 or Model 2, its own region/model profile) and the
+  three 32X boot ROMs, all hashed into the key and rechecked at machine creation.
+- Shared state: one canonical state; backup RAM stays per profile. Profiles would be
+  `mega-cd-32x-ntsc-u` (and J/PAL when evidence exists).
+- Evidence: no CD32X disc is available locally, so the profile would remain unqualified
+  until a user disc boots through both BIOS sets with recorded frames/audio.
+- Decision requested: expose the combined system node as a profile and extend native
+  68000/SH-2 address mapping with the order above.
+
+The CDD provider models the drive MCU's command protocol, rather than executing
+its firmware. Its documented seek/clock approximations and PCM/filter behavior
+remain fidelity limitations. BIOS execution, CD-DA output and native CPU counters
+do not remove these limitations or certify physical hardware timing.
+
+Nomad, Mega Jet, MD1/2/3, compatible TecToy revisions, CDX/Multi-Mega,
+Wondermega/X'Eye and arcade variants require documented compatible combinations.
+Mega-Tech/Mega Play additionally need their actual BIOS/control hardware, extra
+Z80 and SMS VDP. SVP, arcade CPUs, SH-2 and expansion firmware cannot silently
+fall back to the upstream CPU executors. PC hybrids and modern relaunches need
+separate investigation.
+
 ## Validation and provenance
 
 Keep hashes of originals, compiler identity, provider revision, adaptation inputs,
