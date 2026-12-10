@@ -54,6 +54,13 @@ s=s.replace('instructionTable[id] = [=, this] { return instruction##name(__VA_AR
 s=s.replace('assert(!instructionTable[id]);','assert(text[id].empty());').replace('instructionTable[id] = {};','text[id].clear();').replace('if(instructionTable[opcode])','if(!text[opcode].empty())')
 s=s.replace('make(#name, __VA_ARGS__)','make(#name __VA_OPT__(,) __VA_ARGS__)')
 put('decoder.inc',s,'ares/component/processor/m68000/instruction.cpp')
+# Offline cold-preparation probe: the same table bound to an analysis-only memory model in
+# mdn-codegen; sessions never link it.
+s=read('ares/component/processor/m68000/instruction.cpp')
+s=s[s.index('M68000::M68000()'):].replace('M68000::M68000()','Probe::Probe()')
+s=s.replace('    disassembleTable[id] = [=, this] { return disassemble##name(__VA_ARGS__); }; \\\n','').replace('    disassembleTable[id] = {}; \\\n','')
+if 'disassembleTable' in s: raise SystemExit('unexpected 68000 table layout')
+put('probe.inc',s,'ares/component/processor/m68000/instruction.cpp')
 # Keep presentation synchronous so the session owns frame delivery and shutdown.
 ares_header=read('ares/ares/ares.hpp').replace('static constexpr bool Threaded = true','static constexpr bool Threaded = false')
 put('ares/scheduler/scheduler.cpp',read('ares/ares/scheduler/scheduler.cpp').replace('inline auto Scheduler::synchronize() -> void {','inline auto Scheduler::synchronize() -> void {\n  if(_mode == Mode::Run) return;'),'ares/ares/scheduler/scheduler.cpp')

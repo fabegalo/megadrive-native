@@ -71,6 +71,19 @@ e tela de memória originais foram observados; cada BIOS formatou a memória pel
 menus, e outro processo mostrou 125 blocos livres. Janela interativa, som audível, controles
 físicos, discos e revisões Model 2/CDX dessas regiões não foram qualificados.
 
+**Preparação a frio** (`prepare --cold`/`run --cold`) prepara os programas em RAM por análise
+estática offline da ROM/BIOS, ignorando todas as variantes capturadas; nenhuma sessão anterior é
+necessária (ver [arquitetura](docs/architecture.md#cold-preparation-static-ram-program-analysis)).
+Execuções headless completaram sem falta de tradução e com os mesmos resultados dos módulos
+preparados por captura: Golden Axe em 600 quadros com hashes de imagem/áudio e contagens
+idênticos (cerca de 17 s de análise); BIOS USA 1.10, Japão 1.00p e Europa 1.00 em 900/900/750
+quadros com os mesmos hashes de inicialização e contagens acima, incluindo programas em RAM de
+programa, Word RAM e Z80; Mortal Kombat II 32X em 3.000 quadros (32.336.835 instruções nativas
+do 68000, 22.797.474 do Z80, 1.076.954.112 do SH-2 mestre e 935.502.112 do escravo), com o
+programa SH-2 na SDRAM derivado do cabeçalho 32X do cartucho. A análise é limitada e registra
+`complete: false`: código carregado do disco ou calculado por dispositivos ainda para com
+AOT_MISS (a jogabilidade do Sonic CD ainda exige variantes capturadas).
+
 **Sonic CD USA** iniciou pela mesma BIOS e pelo carregador CDD/CDC original,
 exibiu título, abertura em vídeo e Palmtree Panic. A regressão da primeira fase
 completou 3.600 quadros, com 35.436.101 instruções nativas do 68000 principal,

@@ -1,4 +1,5 @@
-"""Emit address-bound native Z80 operations offline from stopped RAM variants."""
+"""Emit address-bound native Z80 operations offline from stopped RAM variants and the
+sparse images derived by cold static analysis (static-z80-*.bin: values, then known flags)."""
 import pathlib,re,sys
 root=pathlib.Path(__file__).resolve().parents[1]
 out=pathlib.Path(sys.argv[1]); source=(root/'external/ares/ares/component/processor/z80/instruction.cpp').read_text()
@@ -7,9 +8,16 @@ parts=re.split(r'auto Z80::instruction(\w*)\([^\n]*\) -> void \{',source)
 for name,body in zip(parts[1::2],parts[2::2]):
     groups[name]={int(op,16):(ins,args or '') for op,ins,args in re.findall(r'^  op\((0x[0-9a-f]+), (\w+)(?:, (.*?))?\)\s*$',body,re.M)}
 functions={};tables=[]
+images=[]
 for image in sorted((pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else out).glob('z80-*.bin')):
     b=image.read_bytes()
     if len(b)!=8192:raise ValueError('Z80 RAM variant must have 8192 bytes')
+    images.append((b,None))
+for image in sorted(out.glob('static-z80-*.bin')):
+    b=image.read_bytes()
+    if len(b)!=16384 or any(v>1 for v in b[8192:]):raise ValueError('Static Z80 image must have 8192 values and 8192 known flags')
+    images.append((b[:8192],b[8192:]))
+for b,known in images:
     table=[]
     for pc in range(8192):
         off=0;prefix='hl';checks=[];fetches=[]
@@ -18,6 +26,7 @@ for image in sorted((pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else out).glob
             if op in (0xdd,0xfd):prefix='ix' if op==0xdd else 'iy';continue
             break
         else:table.append('nullptr');continue
+        if known is not None and not all(known[(pc+o)&8191] for o,_ in checks):table.append('nullptr');continue
         group='';extra=''
         if op in (0xcb,0xed):
             if op==0xcb and prefix!='hl':
@@ -44,9 +53,15 @@ for (checks,prefix,ins,args,extra),ident in functions.items():
     count=len(checks)-(1 if extra else 0)
     cpp.append(''.join('a.ir.byte.lo.bit(0,6)++;if(a.opcode()!='+str(v)+')mdn::missing("z80",pc);' for off,v in checks[:count]))
     cpp.append(extra+'a.instruction'+ins+'('+args+');prefix=Z80::Prefix::hl;++mdn::z80_retired;return true;}')
-for i,table in enumerate(tables):cpp.append('static bool(*const t'+str(i)+'[])()={'+','.join(table)+'};')
-cpp.append('void mdn::step_z80(){if(apu.HALT){apu.wait(1);return;}unsigned pc=apu.PC;if(pc<0x4000){unsigned slot=pc&8191;')
-for i in range(len(tables)):cpp.append('if(t'+str(i)+'[slot]&&t'+str(i)+'[slot]())return;')
+# One candidate list per address; each candidate still checks its own opcode bytes.
+slots=[sorted({t[pc] for t in tables if t[pc]!='nullptr'},key=lambda f:int(f[1:])) for pc in range(8192)]
+lists={}
+for fs in slots:
+    if fs and tuple(fs) not in lists:lists[tuple(fs)]='l'+str(len(lists))
+for fs,name in lists.items():cpp.append('static bool(*const '+name+'[])()={'+','.join(fs)+',nullptr};')
+cpp.append('static bool(*const*const slots[8192])()={'+','.join(lists[tuple(fs)] if fs else 'nullptr' for fs in slots)+'};')
+cpp.append('void mdn::step_z80(){if(apu.HALT){apu.wait(1);return;}unsigned pc=apu.PC;if(pc<0x4000){')
+cpp.append('if(auto l=slots[pc&8191])for(;*l;++l)if((*l)())return;')
 cpp.append('}mdn::missing("z80",pc);}')
 (out/'z80.cpp').write_text('\n'.join(cpp))
 print('Z80:',len(tables),'prepared RAM images,',len(functions),'native instruction shapes')

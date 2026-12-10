@@ -61,6 +61,16 @@ def find_blocks(data,table):
         if start>=0:result.append((start*2,words[start:end+1]))
     return result
 
+def boot_copy(rom):
+    """SDRAM pages the original boot sequence fills from the cartridge's 32X header ($3C0
+    'MARS', ROM source $3D4, SDRAM destination $3D8, length $3DC), prepared without a prior run.
+    Like captured pages these only bind addresses to expected opcodes: other contents still stop."""
+    if rom[0x3c0:0x3c4]!=b'MARS' or len(rom)<0x3e0:return []
+    source,dest,size=(int.from_bytes(rom[a:a+4],'big') for a in (0x3d4,0x3d8,0x3dc))
+    if not size or (source|dest|size)&1 or source+size>len(rom) or dest+size>0x40000:return []
+    sdram=bytearray(0x40000);sdram[dest:dest+size]=rom[source:source+size]
+    return [('sdram',base,bytes(sdram[base:base+65536])) for base in range(dest&~0xffff,dest+size,65536)]
+
 def generate(directory,discovery,firmware=None,rom=None):
     table=decode_table()
     images=[]
@@ -70,8 +80,10 @@ def generate(directory,discovery,firmware=None,rom=None):
             entry=firmware[name];hashes[role]=entry['sha256']
             if role:images.append((name,0,pathlib.Path(entry['path']).read_bytes()))
         images.append(('rom',0,pathlib.Path(rom).read_bytes()))
+        images+=boot_copy(images[-1][2])
         for p in sorted(discovery.glob('sdram-*.bin')):
-            images.append(('sdram',int(p.name.split('-')[1],16),p.read_bytes()))
+            image=('sdram',int(p.name.split('-')[1],16),p.read_bytes())
+            if image not in images:images.append(image)
         for p in sorted(discovery.glob('shcache-*.bin')):
             images.append(('shcache',0,p.read_bytes()))
     # Only operations occurring in the prepared images are emitted. No live-opcode decoder.

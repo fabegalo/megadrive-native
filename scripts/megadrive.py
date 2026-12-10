@@ -189,7 +189,7 @@ def validate_variants(directory):
         data=image.read_bytes()
         if len(data)!=(4096 if cache else 65536) or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured SH-2 variant hash/size mismatch')
 
-def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None):
+def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None,cold=False):
     content=inspect(path,profile);build=build.resolve()
     # board: test fixtures only (synthetic ROMs absent from the provider catalogue)
     if board is not None:content['board']=board
@@ -201,13 +201,17 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     files=[ROOT/'CMakeLists.txt',ROOT/'deps.lock.json']+sorted((ROOT/'src').glob('*'))+sorted((ROOT/'scripts').glob('*.py'))
     tools={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in files if p.is_file()}
     discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
+    if cold:
+        # Cold preparation: static analysis only; captured session variants are not inputs.
+        discovery=ROOT/'.local/cold-empty';discovery.mkdir(parents=True,exist_ok=True)
+        if any(discovery.iterdir()):raise ValueError(f'{discovery} must stay empty')
     validate_variants(discovery)
     key={'schema':2,'rom_sha256':content['sha256'],'sources':tools,'compiler':compiler,'host':sys.platform+'-'+platform.machine(),'profile':profile,'native_abi':3,'variants':{p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}}
     key['disc_sha256']=disc['sha256'] if disc else None
     key['firmware']={role:{k:e[k] for k in ('size','sha256')} for role,e in firmware.items()} if firmware else None
     key['board']=board_descriptor(content.get('board'))
+    key['cold']=cold
     directory=ROOT/'.local/aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
-    discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')
     if not generator.is_file():raise ValueError('Build mdn-codegen first')
     validate_variants(discovery)
@@ -227,7 +231,8 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     if inspect(content['path'],profile)['sha256']!=content['sha256']:raise ValueError('Content changed during preparation')
     if board is None and inspect(content['path'],profile).get('board')!=content.get('board'):raise ValueError('Cartridge board identification changed during preparation')
     if firmware and inspect_32x_firmware(pathlib.Path(firmware['vector']['path']).parent)!=firmware:raise ValueError('32X firmware changed during preparation')
-    receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp']}}
+    receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp',directory/'static-analysis.json',*sorted(directory.glob('static-*.bin'))]}}
+    receipt['static_analysis']=json.loads((directory/'static-analysis.json').read_text())
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
     run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix()])
     exe=build/('mdn-machine.exe' if os.name=='nt' else 'mdn-machine')
@@ -256,6 +261,7 @@ def main():
     parser.add_argument('--audio-start-frame',type=int,default=0)
     parser.add_argument('--pad',choices=['auto','3','6'],default='auto',help='controller 1: three-button, six-button, or by cartridge header')
     parser.add_argument('--keymap',default='',help='keyboard bindings as BUTTON=VK[,BUTTON=VK...] (Windows virtual-key codes)')
+    parser.add_argument('--cold',action='store_true',help='prepare from static analysis only, ignoring captured session variants')
     a=parser.parse_args()
     import re
     if a.keymap and not re.fullmatch(r'(Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode|Reset)=\d{1,3}(,(Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode|Reset)=\d{1,3})*',a.keymap):raise ValueError('Invalid --keymap')
@@ -270,7 +276,7 @@ def main():
         if firmware:
             for e in firmware.values():(directory/(e['sha256']+'.json')).write_text(json.dumps(e,indent=2))
         print(json.dumps({'bios':content,'disc':disc} if disc else content,indent=2));return 0
-    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc,firmware)
+    directory,receipt,exe=preparation(a.rom,a.build,a.profile,disc,firmware,cold=a.cold)
     print('Prepared:',directory,flush=True)
     if a.disc and inspect_disc(a.disc)!=disc:raise ValueError('Disc changed during preparation')
     if a.command=='prepare':return 0

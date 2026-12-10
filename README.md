@@ -78,6 +78,23 @@ Two more original Model 1 BIOS revisions run headless through their own region p
 - This is headless evidence only: interactive window, audible sound, physical input,
   discs and Model 2/CDX revisions of these regions are not qualified.
 
+**Cold preparation** (`prepare --cold`/`run --cold`) prepares RAM programs by offline static
+analysis of the hashed ROM/BIOS, ignoring every captured variant, so no earlier session is needed
+(see [architecture](docs/architecture.md#cold-preparation-static-ram-program-analysis)). With it,
+headless runs completed without a translation miss and with the same results as the
+capture-prepared modules:
+
+- Golden Axe: 600 frames, identical frame/audio hashes and native 68000/Z80 counts;
+  about 17 s of analysis (23,145 paths, 50,420 RAM candidates, 30 Z80 images).
+- USA 1.10, Japan 1.00p and Europe 1.00 BIOS: 900/900/750 frames with the same boot-frame hashes
+  and main/sub-68000/Z80 counts as above, including program RAM, Word RAM and Z80 programs.
+- Mortal Kombat II 32X: 3,000 frames (32,336,835 main-68000, 22,797,474 Z80,
+  1,076,954,112 master and 935,502,112 slave SH-2 native instructions), with its SH-2 SDRAM
+  program seeded from the cartridge's 32X header.
+
+Analysis is bounded and records `complete: false`: disc-loaded and device-computed code still
+stops with AOT_MISS (Sonic CD gameplay still needs captured variants).
+
 A full campaign, other commercial titles/BIOS revisions, physical XInput pads and physical-hardware
 pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persistence and
 banked-ROM dispatch are implemented (see [Cartridge boards and saves](#cartridge-boards-and-saves)),
