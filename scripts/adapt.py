@@ -122,7 +122,6 @@ for name in ('bus','cache'):
     body=body.replace('auto SH2::readWord(', '[[gnu::always_inline]] auto SH2::readWord(').replace('auto SH2::Cache::read(', '[[gnu::always_inline]] auto SH2::Cache::read(')
     put(f'sh2-{name}.inc',body,original)
     peripherals=peripherals.replace('#include "'+(a/original).as_posix()+'"',f'#include "sh2-{name}.inc"')
-put('sh2-peripherals.inc',peripherals,'ares/component/processor/sh2/sh7604/sh7604.cpp')
 for name in ('io','interrupts','dma'):
     original=f'ares/component/processor/sh2/sh7604/{name}.cpp'
     body=read(original)

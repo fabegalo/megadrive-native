@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -98,8 +99,20 @@ def package_verifier():
         expect_error(lambda: verify(root), 'differ from the manifest')
 
 
+def adaptation_is_stable():
+    # An unchanged configure must not rewrite any adapted file, or every preparation recompiles.
+    with tempfile.TemporaryDirectory() as directory:
+        out = Path(directory)
+        subprocess.run([sys.executable, str(ROOT / 'scripts/adapt.py'), str(out)], check=True)
+        stamps = {p: p.stat().st_mtime_ns for p in out.rglob('*') if p.is_file()}
+        subprocess.run([sys.executable, str(ROOT / 'scripts/adapt.py'), str(out)], check=True)
+        changed = [str(p.relative_to(out)) for p, stamp in stamps.items() if p.stat().st_mtime_ns != stamp and p.name != 'adaptation.json']
+        assert not changed, 'adapt.py rewrote unchanged files: ' + ', '.join(changed)
+
+
 if __name__ == '__main__':
     versions()
     ares_pin()
     package_verifier()
-    print('PASS: single version, channels, exported ares pin and package verification')
+    adaptation_is_stable()
+    print('PASS: single version, channels, exported ares pin, package verification and stable adaptation')
