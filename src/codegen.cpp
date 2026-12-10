@@ -133,7 +133,7 @@ int main(int argc, char **argv) {
     ares::StaticAnalysis analysis(d->rom);
     {
       using ares::Cpu;
-      const auto cpu = profile.starts_with("mega-cd-") ? Cpu::MegaCDMain
+      const auto cpu = profile.starts_with("mega-cd") ? Cpu::MegaCDMain
                        : profile == "32x-ntsc-u"      ? Cpu::Mega32X
                                                       : Cpu::Cartridge;
       const unsigned size =

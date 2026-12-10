@@ -137,4 +137,32 @@ class ContentTests(unittest.TestCase):
         self.assertIn(('GM MK-1563 -00',4*1024*1024),offsets)
         self.assertEqual(pipeline.board_descriptor({'save':{'type':'eeprom','chip':'X24C01','address':0x200000,'size':128,'rsda':7,'wsda':7,'wscl':6}}),'eeprom:X24C01:2097152:128:7:7:6')
         self.assertEqual(pipeline.ares_boards('mega-32x.cpp')[0]['7f7e1059671a99405e3782cd9b4e5d4025ee4bb122a89357b95b0fcac512f74f']['eeprom']['mode'],'M24C04')
+    def test_32x_boot_copy_pages(self):
+        spec=importlib.util.spec_from_file_location('sh2_codegen',root/'scripts/sh2_codegen.py');sh2=importlib.util.module_from_spec(spec);spec.loader.exec_module(sh2)
+        rom=bytearray(0x20000);rom[0x3c0:0x3d0]=b'MARS CHECK MODE '
+        rom[0x3d4:0x3e0]=(0x1000).to_bytes(4,'big')+(0xfff0).to_bytes(4,'big')+(0x20).to_bytes(4,'big')
+        rom[0x1000:0x1020]=bytes(range(1,33))
+        pages=sh2.boot_copy(bytes(rom))
+        self.assertEqual([(k,b) for k,b,_ in pages],[('sdram',0),('sdram',0x10000)])
+        self.assertEqual(pages[0][2][0xfff0:],bytes(range(1,17)));self.assertEqual(pages[1][2][:16],bytes(range(17,33)))
+        for field,value in ((0x3dc,0x1f),(0x3d8,0x3fff0),(0x3dc,0)):
+            bad=bytearray(rom);bad[field:field+4]=value.to_bytes(4,'big');self.assertEqual(sh2.boot_copy(bytes(bad)),[])
+        self.assertEqual(sh2.boot_copy(bytes(0x20000)),[])
+    def test_model2_bios_profiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=pathlib.Path(tmp)/'bios.bin';b=bytearray(131072)
+            b[256:272]=b'SEGA MEGA DRIVE ';b[288:304]=b'CD2 BOOT ROM    ';b[496:499]=b'U 2';b[4:8]=(1024).to_bytes(4,'big');p.write_bytes(b)
+            self.assertEqual(pipeline.inspect(p,'mega-cd2-ntsc-u')['region_header'],'U 2')
+            with self.assertRaisesRegex(ValueError,'header region U'):pipeline.inspect(p,'mega-cd-ntsc-u')
+            with self.assertRaisesRegex(ValueError,'header region J 2'):pipeline.inspect(p,'mega-cd2-ntsc-j')
+            for system,firmware in ((b'SEGA MEGA DRIVE ',b'CDX BOOT ROM    '),(b'SEGA MEGA HOAX  ',b'CD2 BOOTLEG     ')):
+                b[256:272]=system;b[288:304]=firmware;p.write_bytes(b)
+                with self.assertRaisesRegex(ValueError,'revision|boot ROM header'):pipeline.inspect(p,'mega-cd2-ntsc-u')
+            b[256:272]=b'SEGA MEGA DRIVE ';b[288:304]=b'CD2 BOOT ROM    ';b[496:499]=b'E 2';p.write_bytes(b)
+            self.assertEqual(pipeline.inspect(p,'mega-cd2-pal')['region_header'],'E 2')
+    def test_x24c02_uses_the_provider_24c02_protocol(self):
+        board={'save':{'type':'eeprom','chip':'X24C02','address':0x200000,'size':256,'rsda':1,'wsda':0,'wscl':1}}
+        self.assertEqual(pipeline.board_descriptor(board),'eeprom:M24C02:2097152:256:1:0:1')
+        facts=pipeline.ares_boards('mega-drive.cpp')[0]['9ee77c144505a10940976bb48e32600c83d5910c737612868ff6088faf3eb7f4']
+        self.assertEqual(facts['eeprom']['mode'],'X24C02')
 if __name__=='__main__':unittest.main()

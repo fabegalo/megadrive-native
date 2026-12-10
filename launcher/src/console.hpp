@@ -11,7 +11,7 @@
 
 namespace nl::console {
 QVariantMap brand();
-QString mega_cd_profile(const QString& region); // BIOS header region -> CLI profile, or empty
+QString mega_cd_profile(const Entry& bios); // BIOS model and header region -> CLI profile, or empty
 // Controller 1 keyboard bindings (settings "controls.keys", Windows virtual-key codes):
 // [{button, vk, name}] in the machine's input order, defaults where unset.
 QVariantList key_bindings(const QJsonObject& settings);

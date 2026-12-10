@@ -108,10 +108,13 @@ QString key_name(int vk) {
     return QStringLiteral("#%1").arg(vk);
 }
 
-QString mega_cd_profile(const QString& region) {
-    if (region == QLatin1String("NTSC-U")) return QStringLiteral("mega-cd-ntsc-u");
-    if (region == QLatin1String("NTSC-J")) return QStringLiteral("mega-cd-ntsc-j");
-    if (region == QLatin1String("PAL")) return QStringLiteral("mega-cd-pal");
+QString mega_cd_profile(const Entry& bios) {
+    // Model 2 units ship the "CD2 BOOT ROM"; the CLI verifies the full header again.
+    const QString model = bios.headerTitle.startsWith(QLatin1String("CD2 BOOT ROM")) ? QStringLiteral("mega-cd2-")
+                                                                                     : QStringLiteral("mega-cd-");
+    if (bios.region == QLatin1String("NTSC-U")) return model + QStringLiteral("ntsc-u");
+    if (bios.region == QLatin1String("NTSC-J")) return model + QStringLiteral("ntsc-j");
+    if (bios.region == QLatin1String("PAL")) return model + QStringLiteral("pal");
     return {};
 }
 
@@ -221,9 +224,9 @@ Command command(const Entry& entry, const QString& mode, const QVector<Entry>& e
     QStringList args{QDir(root).filePath(QStringLiteral("scripts/megadrive.py")), mode};
     if (entry.system == QLatin1String("mega-cd")) {
         const Entry* bios = active_firmware(entries, active, kBios);
-        if (!bios) return {{}, QStringLiteral("Add a Mega-CD Model 1 BIOS on the BIOS page first")};
+        if (!bios) return {{}, QStringLiteral("Add a Mega-CD BIOS on the BIOS page first")};
         // The console's region is the BIOS's own; the original BIOS also refuses other regions' discs.
-        const QString profile = mega_cd_profile(bios->region);
+        const QString profile = mega_cd_profile(*bios);
         if (profile.isEmpty()) return {{}, QStringLiteral("The selected Mega-CD BIOS has no qualified region profile")};
         if (!entry.region.isEmpty() && entry.region != bios->region)
             return {{}, QStringLiteral("Select a Mega-CD BIOS of this disc's region on the BIOS page")};

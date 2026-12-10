@@ -608,7 +608,7 @@ QString Launcher::save_path(const Entry& e) const {
     if (e.system == QLatin1String("mega-cd")) {
         const Entry* bios = console::active_firmware(model_.entries(), settings_.value(QStringLiteral("activeFirmware")).toObject().toVariantMap(),
                                                      QStringLiteral("mega-cd-bios"));
-        const QString profile = bios ? console::mega_cd_profile(bios->region) : QString();
+        const QString profile = bios ? console::mega_cd_profile(*bios) : QString();
         return profile.isEmpty() ? QString() : state.filePath(profile + QStringLiteral("/backup.ram"));
     }
     for (const auto& name : {QStringLiteral("save.ram"), QStringLiteral("save.eeprom")}) {

@@ -289,7 +289,7 @@ struct Session : ares::Platform {
     if (Hash::SHA256(rom).digest() != mdn::rom_sha256())
       throw std::runtime_error("ROM hash differs from prepared module");
     const std::string profile = mdn::machine_profile();
-    megaCD = profile.starts_with("mega-cd-");
+    megaCD = profile.starts_with("mega-cd");
     mega32X = profile == "32x-ntsc-u";
     if (mega32X) {
       const char *names[] = {"vector.rom", "sh2.boot.mrom", "sh2.boot.srom"};
@@ -333,8 +333,9 @@ struct Session : ares::Platform {
       loadCartridgeSave();
     }
     ares::platform = this;
-    const char *system = profile == "mega-cd-ntsc-j" ? "[Sega] Mega CD (NTSC-J)"
-                         : profile == "mega-cd-pal"  ? "[Sega] Mega CD (PAL)"
+    // The provider models one Mega-CD unit; Model 1 and Model 2 differ here by their own BIOS.
+    const char *system = megaCD && profile.ends_with("-ntsc-j") ? "[Sega] Mega CD (NTSC-J)"
+                         : megaCD && profile.ends_with("-pal")  ? "[Sega] Mega CD (PAL)"
                          : megaCD                    ? "[Sega] Mega CD (NTSC-U)"
                          : mega32X                   ? "[Sega] Mega 32X (NTSC-U)"
                          : profile == "md-ntsc-j-no-tmss" ? "[Sega] Mega Drive (NTSC-J)"

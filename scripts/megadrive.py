@@ -3,7 +3,8 @@ import argparse,functools,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def sha(data):return hashlib.sha256(data).hexdigest()
 # Mega-CD console profile -> required BIOS header region; each profile is qualified separately.
-MEGA_CD={'mega-cd-ntsc-u':'U','mega-cd-ntsc-j':'J','mega-cd-pal':'E'}
+# Model 2 units carry the "CD2 BOOT ROM" with a "<region> 2" header; CDX/Multi-Mega are other units.
+MEGA_CD={'mega-cd-ntsc-u':'U','mega-cd-ntsc-j':'J','mega-cd-pal':'E','mega-cd2-ntsc-u':'U 2','mega-cd2-ntsc-j':'J 2','mega-cd2-pal':'E 2'}
 # Base cartridge consoles without TMSS; the region (and PAL's 50 Hz clocks) is an explicit choice.
 CARTRIDGE={'md-ntsc-u-no-tmss':'NTSC-U','md-ntsc-j-no-tmss':'NTSC-J','md-pal-no-tmss':'PAL'}
 
@@ -128,7 +129,9 @@ def inspect(path,profile='md-ntsc-u-no-tmss'):
         if not data[256:272].startswith(b'SEGA') or b'BOOT ROM' not in data[288:384]:raise ValueError('Missing Mega-CD boot ROM header; byte-swapped images are not accepted')
         if b'MEGA-LD' in data[288:384]:raise ValueError('LaserActive BIOS requires unimplemented LaserActive hardware')
         region=MEGA_CD[profile];header=data[496:512].strip(b' \x00')
-        if header!=region.encode():raise ValueError(f'Profile {profile} requires a Model 1 BIOS with header region {region}; header {header.decode("ascii","replace")!r} needs another profile or revision qualification')
+        model='Model 2' if region.endswith('2') else 'Model 1'
+        if header!=region.encode():raise ValueError(f'Profile {profile} requires a {model} BIOS with header region {region}; header {header.decode("ascii","replace")!r} needs another profile or revision qualification')
+        if model=='Model 2' and (data[256:272]!=b'SEGA MEGA DRIVE ' or not data[288:304].startswith(b'CD2 BOOT ROM ')):raise ValueError(f'Profile {profile} accepts only an original "CD2 BOOT ROM"; {data[288:304].decode("ascii","replace").strip()!r} is another unit or a modified revision without qualification')
         pc=int.from_bytes(data[4:8],'big')
         if pc%2 or pc+1>=size:raise ValueError('Invalid BIOS reset vector')
         return {'path':str(path),'sha256':sha(data),'size':size,'reset_pc':pc,'reset_sp':int.from_bytes(data[:4],'big'),'region_header':region,'header_system':data[256:272].decode('ascii','replace').strip(),'firmware_header':data[288:384].decode('ascii','replace').strip()}

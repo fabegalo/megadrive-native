@@ -100,9 +100,12 @@ def mega_cd_bios(path, data):
                            dict(label='Size', value=size_text(len(data))),
                            dict(label='SHA-256', value=digest, mono=True)])
     try:
-        inspect(path, MEGA_CD_PROFILES.get(region, 'mega-cd-ntsc-u'))
+        profile = MEGA_CD_PROFILES.get(region, 'mega-cd-ntsc-u')
+        if text(data, 496, 512).endswith('2'):  # Model 2 header region ("U 2"): its own profile
+            profile = profile.replace('mega-cd-', 'mega-cd2-')
+        inspect(path, profile)
     except ValueError as error:
-        if 'header region' in str(error) and region in MEGA_CD_PROFILES:  # a Model 2 / CDX revision of that region
+        if ('header region' in str(error) or 'revision' in str(error)) and region in MEGA_CD_PROFILES:  # e.g. CDX
             record.update(status='unsupported', reason=dict(code='bios-revision', arg=text(data, 288, 320)))
         elif 'header region' in str(error):
             record.update(status='unsupported', reason=dict(code='bios-region', arg=region_names))

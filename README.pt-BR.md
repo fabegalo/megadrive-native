@@ -69,7 +69,20 @@ com 7.357.795 instruções nativas do 68000 principal, 12.722.558 do segundo 680
 (15 s de áudio) com 9.423.319, 10.065.722 e 5.085.615 instruções nativas. Título, CD Player
 e tela de memória originais foram observados; cada BIOS formatou a memória pelos próprios
 menus, e outro processo mostrou 125 blocos livres. Janela interativa, som audível, controles
-físicos, discos e revisões Model 2/CDX dessas regiões não foram qualificados.
+físicos e discos não foram qualificados para essas regiões.
+
+**BIOS Model 2** têm perfis próprios (`mega-cd2-ntsc-u`, `mega-cd2-ntsc-j`, `mega-cd2-pal`) e
+aceitam somente a `CD2 BOOT ROM` original com cabeçalho `U 2`/`J 2`/`E 2`. A USA 2.00w (SHA-256
+`b1c2036b79467514eaaa69c76e5ba83801621e821059caa53cb921a0b21e3af4`), preparada a frio, exibiu
+título, CD Player, formatação pelo menu DATA STORAGE e recarga em outro processo com SEGA_CD_ROM
+e 125 blocos livres (hashes de quadro fixados). Pelo CD Player ela iniciou o Sonic CD USA até o
+vídeo de abertura com áudio CD-DA (3.600 quadros; programas do disco capturados e preparados
+offline). Com a bandeja vazia o CD Player mostrou NO DISC e ignorou o controle, então as telas de
+memória são acessadas com o disco montado. USA 2.11x, Europa 2.00 e 2.00w (50 Hz) e Japão 2.00
+iniciam a frio até a tela de título original, sem parada AOT; os menus delas não foram
+qualificados. CDX/Multi-Mega, Wondermega/X'Eye, LaserActive e imagens modificadas são recusadas.
+O provedor modela uma única unidade Mega-CD: os perfis Model 2 diferem só pela BIOS e pela RAM de
+backup.
 
 **Preparação a frio** (`prepare --cold`/`run --cold`) prepara os programas em RAM por análise
 estática offline da ROM/BIOS, ignorando todas as variantes capturadas; nenhuma sessão anterior é
@@ -152,7 +165,8 @@ do Brasil. Não liga código de hardware nem AOT e não imita menu de console.
 - **BIOS** lista as imagens de BIOS do Mega-CD e as três ROMs de boot do 32X. Imagens que a
   CLI não aceita aparecem como sem suporte; a BIOS americana Sega CD Model 1 é a preferida,
   a menos que você escolha outra. A BIOS Model 1 escolhida (USA, Japão ou Europa) define o
-  perfil regional do Mega-CD; um disco de outra região é recusado antes de iniciar.
+  perfil regional do Mega-CD (Model 2 `CD2 BOOT ROM` usa o perfil `mega-cd2-*`); um disco de
+outra região é recusado antes de iniciar.
 - **Preparar / Jogar** executam `megadrive.py prepare|play` com a BIOS ou a pasta do 32X
   selecionada e o diretório de build configurado (Configurações), mostrando as etapas e a
   saída da CLI. A primeira região do cabeçalho do cartucho (USA, Japão, Europa) escolhe o
@@ -289,7 +303,8 @@ python scripts/megadrive.py play "content/bios/mega-cd/usa/sua-bios.bin" --profi
 
 O perfil aceita BIOS bruta big-endian de 128 KiB Model 1 cuja região do cabeçalho
 corresponda ao perfil (U = `mega-cd-ntsc-u`, J = `mega-cd-ntsc-j`, E = `mega-cd-pal`);
-rejeita bytes invertidos, Model 2/CDX, Wondermega/X'Eye e LaserActive. A qualificação
+rejeita bytes invertidos, CDX, Wondermega/X'Eye e LaserActive; BIOS Model 2 usam os perfis
+`mega-cd2-*`. A qualificação
 completa é da versão USA 1.10; Japão 1.00p e Europa 1.00 estão qualificadas só headless. **Z/X/C** abre o
 CD Player; **Enter** também funciona sem disco. Selecione **OPTION** para memória.
 **F1** aciona Reset. A memória interna fica em `.local/state/<perfil>/backup.ram`,

@@ -35,6 +35,19 @@ QUALIFIED = {
             'format': '173ef5d3090352fbc4a81388ed2ee595149c228a8a266aa2886fcade2bcf7b7e',
             'reload': '026234600eb2d04281b58c9d3d5da3b95b49d439f9193af93baef371aaa49b08',
         }),
+    # Model 2: with an empty tray its CD Player shows NO DISC and ignores the pad, so the memory
+    # screens are reached with the user's disc mounted (cursor Down to MEMORY).
+    'b1c2036b79467514eaaa69c76e5ba83801621e821059caa53cb921a0b21e3af4': dict(
+        name='USA Model 2 2.00w', boot=900, player=(900, '500 505 Start\n'), menu_disc=True,
+        memory='500 505 A\n700 760 Down\n800 805 A\n', reload=1000,
+        format=(1400, '900 905 A\n950 955 Up\n965 970 Up\n980 985 Up\n995 1000 Up\n1010 1015 Up\n'
+                      '1025 1030 Up\n1060 1065 A\n1120 1125 Left\n1150 1155 A\n'),
+        frames={
+            'boot': '672db17225bcfee8df19ce94e50a628a960599e26f4821c706c1f57ac8fbc4f5',
+            'player': '36812e17143290ce4cfff24f06ab2c95e4f55e95b6ca50815d00f4ea87902c86',
+            'format': '9100b81c1bd6193e4a546ba831c7d074931eb44e8361076adef4f5beaa90e160',
+            'reload': '3b75b442cf551f99a56939bc561899ce575c097f6d31059fb10e542037855ed8',
+        }),
 }
 
 def digest(path):
@@ -51,7 +64,9 @@ def main():
     assert bios_sha256 in QUALIFIED, 'This UI regression requires a qualified original BIOS revision'
     spec = QUALIFIED[bios_sha256]
     FRAMES = spec['frames']
-    assert not args.disc or bios_sha256 == USA_110, 'CD-DA validation uses the USA 1.10 BIOS with Sonic CD USA'
+    assert not args.disc or bios_sha256 == USA_110 or spec.get('menu_disc'), 'CD-DA validation uses the USA 1.10 BIOS with Sonic CD USA'
+    assert args.disc or not spec.get('menu_disc'), 'This revision reaches its memory screens with a disc: pass --disc'
+    menu_disc = args.disc if spec.get('menu_disc') else None
     scratch = ROOT / '.local/validation'
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='megacd-smoke-', dir=scratch) as temporary:
@@ -82,14 +97,14 @@ def main():
         assert boot['backup_loaded_sha256'] == boot['backup_sha256'] == erased
         run('player', *spec['player'])
         memory = spec['memory']
-        formatted = run('format', spec['format'][0], memory + spec['format'][1])
+        formatted = run('format', spec['format'][0], memory + spec['format'][1], menu_disc)
         backup = state / 'backup.ram'
         assert backup.stat().st_size == 8192
         assert b'SEGA_CD_ROM' in backup.read_bytes(), 'Original BIOS did not initialize memory'
         assert formatted['backup_sha256'] != erased and digest(backup) == formatted['backup_sha256']
-        reloaded = run('reload', spec['reload'], memory)
+        reloaded = run('reload', spec['reload'], memory, menu_disc)
         assert reloaded['backup_loaded_sha256'] == reloaded['backup_sha256'] == formatted['backup_sha256']
-        if args.disc:
+        if args.disc and bios_sha256 == USA_110:
             import importlib.util
             spec = importlib.util.spec_from_file_location('pipeline', ROOT / 'scripts/megadrive.py')
             pipeline = importlib.util.module_from_spec(spec); spec.loader.exec_module(pipeline)

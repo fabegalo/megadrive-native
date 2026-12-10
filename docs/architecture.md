@@ -138,6 +138,21 @@ selects the provider's NTSC-U/NTSC-J/PAL console, clocks and frame rate, and acc
 Model 1 BIOS images whose header region letter matches. Japan 1.00p and Europe 1.00 are
 qualified headless for the same boot, CD Player, formatting and reload checks; their
 backup RAM lives in a separate per-profile state directory.
+
+Model 2 BIOS images use their own profiles (mega-cd2-ntsc-u, mega-cd2-ntsc-j, mega-cd2-pal):
+the header region must be `U 2`, `J 2` or `E 2`, the system header `SEGA MEGA DRIVE` and the
+firmware header `CD2 BOOT ROM`. CDX/Multi-Mega (`CDX BOOT ROM`), modified images (for example
+`SEGA MEGA HOAX`/`CD2 BOOTLEG`), Wondermega/X'Eye and LaserActive are refused; Model 1 profiles
+still refuse Model 2 images. The pinned provider models one Mega-CD unit, so a Model 2 profile
+differs from Model 1 only by its original BIOS and its own backup-RAM state directory; analog
+mixing, drive mechanics and other unit differences are not modeled and are not claimed.
+USA 2.00w and 2.11x, Europe 2.00 and 2.00w and Japan 2.00 boot headless and cold-prepared to
+their original title screens without an AOT stop. USA 2.00w is qualified headless for boot,
+CD Player, formatting through its own DATA STORAGE menus and reload (SEGA_CD_ROM, 125 free
+blocks) by tests/megacd_smoke.py; it boots Sonic CD USA from its CD Player into the opening
+movie with CD-DA output. With an empty tray its CD Player showed NO DISC and ignored the pad in
+these runs, so its memory screens are reached with the user's disc mounted; whether that matches
+the physical unit is not established. Other Model 2 revisions are boot-only evidence.
 PAL, TMSS boot ROMs and model/revision-specific digital and analog behavior need explicit
 qualification. TecToy PAL-M must not be inferred from a generic PAL 50 Hz profile.
 

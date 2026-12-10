@@ -86,7 +86,7 @@ QtObject {
     function reasonText(code, arg) {
         switch (code) {
         case "bios-region": return qsTr("This BIOS is for region %1. The Mega-CD profile is qualified with the NTSC-U BIOS only.").arg(arg)
-        case "bios-revision": return qsTr("“%1” is a US revision the Mega-CD profile has not qualified; it uses the US Model 1 BIOS.").arg(arg)
+        case "bios-revision": return qsTr("“%1” is a BIOS revision no Mega-CD profile has qualified (Model 1 and Model 2 CD2 boot ROMs are accepted).").arg(arg)
         case "bios-model": return qsTr("“%1” is not the Mega-CD boot ROM the CLI accepts.").arg(arg)
         }
         return ""

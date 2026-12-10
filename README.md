@@ -75,8 +75,22 @@ Two more original Model 1 BIOS revisions run headless through their own region p
 - Each BIOS formatted erased backup RAM through its own menus; a new process reported
   SEGA_CD_ROM with 125 free blocks. Each needed three Z80 images, one main-RAM image and
   three program-RAM pages, prepared offline after explicit stops.
-- This is headless evidence only: interactive window, audible sound, physical input,
-  discs and Model 2/CDX revisions of these regions are not qualified.
+- This is headless evidence only: interactive window, audible sound, physical input
+  and discs are not qualified for these regions.
+
+Model 2 BIOS images have their own profiles (`mega-cd2-ntsc-u`, `mega-cd2-ntsc-j`,
+`mega-cd2-pal`), accepting only an original `CD2 BOOT ROM` with a `U 2`/`J 2`/`E 2` header:
+
+- USA 2.00w (SHA-256 `b1c2036b79467514eaaa69c76e5ba83801621e821059caa53cb921a0b21e3af4`), cold
+  prepared: original title, CD Player, DATA STORAGE format and a new process reloading
+  SEGA_CD_ROM with 125 free blocks (900/900/1,400/1,000 frames, pinned frame hashes). Its CD
+  Player booted Sonic CD USA into the opening movie with CD-DA output (3,600 frames; disc
+  programs captured and prepared offline). With an empty tray the CD Player showed NO DISC and
+  ignored the pad, so the memory screens are reached with a disc mounted.
+- USA 2.11x, Europe 2.00 and 2.00w (50 Hz) and Japan 2.00 boot cold-prepared to their original
+  title screens without an AOT stop; menus are not qualified for them.
+- CDX/Multi-Mega, Wondermega/X'Eye, LaserActive and modified images are refused. The provider
+  models one Mega-CD unit: Model 2 profiles differ by BIOS and backup-RAM storage only.
 
 **Cold preparation** (`prepare --cold`/`run --cold`) prepares RAM programs by offline static
 analysis of the hashed ROM/BIOS, ignoring every captured variant, so no earlier session is needed
@@ -179,8 +193,9 @@ Portuguese. It links no hardware or AOT code and does not imitate a console menu
   basename, beside the file or in a `covers/` folder, replaces the generated case art.
 - **BIOS** lists Mega-CD BIOS images and the three 32X boot ROMs. Images the CLI does
   not accept are shown as unsupported; the US Sega CD Model 1 BIOS is preferred unless
-  you select another. The selected Model 1 BIOS (USA, Japan or Europe) chooses the
-  Mega-CD region profile; a disc whose header names another region is refused before launch.
+  you select another. The selected BIOS (USA, Japan or Europe) chooses the Mega-CD region
+  profile, and a Model 2 `CD2 BOOT ROM` its `mega-cd2-*` profile; a disc whose header names
+  another region is refused before launch.
 - **Prepare / Play** run `megadrive.py prepare|play` with the selected BIOS or 32X folder
   and the configured build directory (Settings), showing the CLI's stages and output.
   A cartridge's first header region (USA, Japan, Europe) selects its console profile.
@@ -299,8 +314,8 @@ python scripts/megadrive.py play "content/bios/mega-cd/usa/your-bios.bin" --prof
 
 The qualified UI revision is USA 1.10. Japan 1.00p (`--profile mega-cd-ntsc-j`)
 and Europe 1.00 (`--profile mega-cd-pal`) are qualified headless only. Each profile
-accepts only Model 1 BIOS images whose header region matches (U, J or E); Model 2,
-CDX, Wondermega/X'Eye and LaserActive images are rejected. Other revisions require
+accepts only Model 1 BIOS images whose header region matches (U, J or E); Model 2 images use
+the `mega-cd2-*` profiles; CDX, Wondermega/X'Eye and LaserActive images are rejected. Other revisions require
 their own native preparation and behavioral qualification; region selection is explicit. Byte-swapped
 BIOS images are rejected, and originals are never rewritten. The BIOS's original
 controls apply: Z/X/C opens the 1.10 CD Player (Enter also works with an empty
