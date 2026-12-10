@@ -65,14 +65,21 @@ def sram_program():
     b.mark('halt');b.bra('halt')
     return [(0x200,a.assemble()),(0x300,b.assemble())]
 
-def eeprom_program():
-    """X24C01 on $200001 (SDA=D7, SCL=D6): read byte 0, increment, write it back."""
+def eeprom_program(chip='X24C01'):
+    """EEPROM on $200001 (SDA=D7, SCL=D6): read byte 0, increment, write it back. X24C01 takes
+    a 7-bit address with R/W in its first byte; 24C02 parts take device select + word address."""
     EE=0x200001;a=Asm(0x200)
     def lines(*values):
         for v in values:a.move_b_imm_abs(v,EE)
-    a.bsr('start');a.moveq(1,1);a.bsr('send');a.bsr('recv');a.bsr('stop')
+    def address(device):
+        a.bsr('start')
+        if chip!='X24C01':a.moveq(0xa0,1);a.bsr('send')
+        a.moveq(device,1);a.bsr('send')
+    if chip=='X24C01':address(1)
+    else:address(0);a.bsr('start');a.moveq(0xa1,1);a.bsr('send')  # repeated start, then read
+    a.bsr('recv');a.bsr('stop')
     a.addq_b(1,2)
-    a.bsr('start');a.moveq(0,1);a.bsr('send');a.move_b_dd(2,1);a.bsr('send');a.bsr('stop')
+    address(0);a.move_b_dd(2,1);a.bsr('send');a.bsr('stop')
     a.mark('halt');a.bra('halt')
     a.mark('start');lines(0xc0,0x40,0x00);a.rts()
     a.mark('stop');lines(0x00,0x40,0xc0);a.rts()
@@ -86,6 +93,18 @@ def eeprom_program():
     a.mark('recv_next');lines(0x80);a.dbra(3,'recv_bit')
     lines(0x80,0xc0,0x80);a.rts()                      # no acknowledge ends the read
     return [(0x200,a.assemble())]
+
+def realtec_program():
+    """Realtec: the boot window repeats ROM $7E000-$7FFFF until the bank registers select a
+    512 KiB linear window; the routine at $1000 then runs from its real ROM offset."""
+    boot=Asm(0x7e100)
+    boot.emit(0x33fc,0x0400);boot.long(0x402000)          # size: 512 KiB banks
+    boot.emit(0x33fc,0x0000);boot.long(0x404000)          # bank 0
+    boot.emit(0x33fc,0x0100);boot.long(0x400000)          # enable the mapping
+    boot.jmp(0x1000)
+    vectors=(0x00fffe00).to_bytes(4,'big')+(0x7e100).to_bytes(4,'big')
+    # The boot-window alias of $1000 jumps away, so running there would leave the routine.
+    return [(0,vectors),(0x7e000,vectors),(0x7e100,boot.assemble()),(0x1000,bytes.fromhex('527900ff8000' '60f8')),(0x7f000,bytes.fromhex('4ef900003000'))]
 
 def run(machine,rom,prepared,state,frames=120):
     r=subprocess.run([str(machine),str(rom),str(prepared),'--headless','--frames',str(frames),'--state-dir',str(state)],capture_output=True,text=True,timeout=120)
@@ -130,7 +149,24 @@ def main():
         r,second=run(machine,rom,prepared,state);assert second and save.read_bytes()[0]==0x01,r.stderr
         report['eeprom']={'counter_per_session':[0,save.read_bytes()[0]],'m68k_native':second['m68k_native']}
         shutil.rmtree(prepared)
-        for fixture_rom in (tmp/'sram.md',tmp/'eeprom.md'):
+        # 3. X24C02 (catalogued for NBA Jam) runs on the provider's 24C02 protocol model.
+        rom=tmp/'x24c02.md';rom.write_bytes(cartridge(128*1024,eeprom_program('X24C02'),title='MDN X24C02 FIXTURE'))
+        fixture={'board':'sega-standard','save':{'type':'eeprom','chip':'X24C02','address':0x200000,'size':256,'rsda':7,'wsda':7,'wscl':6},'source':'test fixture'}
+        prepared,receipt,machine=pipeline.preparation(rom,a.build,board=fixture)
+        state=tmp/'x24c02-state';save=state/'save.eeprom'
+        r,first=run(machine,rom,prepared,state);assert first and not first['blocked'],r.stderr
+        assert len(save.read_bytes())==256 and save.read_bytes()[0]==0x00 and set(save.read_bytes()[1:])=={0xff},save.read_bytes()[:4].hex()
+        r,second=run(machine,rom,prepared,state);assert second and save.read_bytes()[0]==0x01,r.stderr
+        report['x24c02']={'counter_per_session':[0,save.read_bytes()[0]],'m68k_native':second['m68k_native']}
+        shutil.rmtree(prepared)
+        # 4. Realtec mapper: native dispatch follows its boot mirror and bank registers.
+        rom=tmp/'realtec.md';rom.write_bytes(cartridge(512*1024,realtec_program(),title='MDN REALTEC FIXTURE'))
+        prepared,receipt,machine=pipeline.preparation(rom,a.build,board={'board':'realtec','save':None,'source':'test fixture'})
+        r,first=run(machine,rom,prepared,tmp/'realtec-state');assert first and not first['blocked'],r.stdout[-800:]+r.stderr[-800:]
+        assert 0xff8<=first['m68k_pc']<0x1008,first  # the banked routine, not its boot-window alias
+        report['realtec']={'m68k_pc':first['m68k_pc'],'m68k_native':first['m68k_native']}
+        shutil.rmtree(prepared)
+        for fixture_rom in (tmp/'sram.md',tmp/'eeprom.md',tmp/'x24c02.md',tmp/'realtec.md'):
             d=ROOT/'.local/discovery'/digest(fixture_rom)
             if d.is_dir() and not any(d.iterdir()):d.rmdir()
     print(json.dumps(report))

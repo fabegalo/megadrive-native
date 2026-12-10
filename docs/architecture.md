@@ -162,11 +162,16 @@ are rejected before execution. No RAM cartridge or menu service is fabricated.
 Cartridge boards follow the provider's own contract: the header `RA` declaration
 (lanes, range, validated within $000001-$3FFFFF and 64 KiB) plus the per-hash board
 catalogue in the pinned `mia/medium` sources, parsed at preparation time. Catalogue
-entries that rewire ROM, patch copy protection or need unmodelled hardware (Realtec,
-J-Cart, SVP, Game Genie, the X24C02 EEPROM) are refused with that reason rather than
-approximated. The resulting descriptor (none, sram:lanes:address:size:enable or
-eeprom:chip:address:size:sda-in:sda-out:scl) is part of the AOT key, compiled into
-the native module and the only board input the machine accepts.
+entries that rewire ROM, patch copy protection or need unmodelled hardware (J-Cart, SVP,
+Game Genie) are refused with that reason rather than approximated. The X24C02 EEPROM is
+described to the machine as the provider's M24C02: both use device select plus an 8-bit word
+address; the X24C02's 4-byte page buffer is not modeled (the provider writes each byte
+directly for every 24Cxx part). Realtec boards select the provider's Realtec mapper; a
+build-local `codeOffset` adaptation mirrors its read decode (boot mirror of $7E000-$7FFFF,
+then bank x window size), so native dispatch and data reads agree. The resulting descriptor
+(none, realtec, sram:lanes:address:size:enable or eeprom:chip:address:size:sda-in:sda-out:scl)
+is part of the AOT key, compiled into the native module and the only board input the machine
+accepts. Cold analysis reads Realtec ROM unbanked, so it may derive fewer RAM programs there.
 
 Cartridge SRAM/EEPROM and Mega-CD backup RAM share one store. Data lives in
 .local/state/cartridge/<ROM SHA-256>/save.ram|save.eeprom or the backup path, with a
@@ -176,8 +181,9 @@ write-through, so a crash between them leaves data matching one of the two hashe
 Loading refuses a wrong length, another owner or unmatched contents before execution
 and leaves the file untouched. Changed memory is written every 60 frames, at shutdown
 and at diagnostic stops. tests/cartridge_save_smoke.py qualifies SRAM lanes, bank
-switching, write protection, X24C01 EEPROM and the refusal paths with synthetic
-original 68000 programs only; no commercial save cartridge has been qualified.
+switching, write protection, X24C01/X24C02 EEPROM, the Realtec mapper and the refusal paths
+with synthetic original 68000 programs only; no commercial save or Realtec cartridge has been
+qualified.
 
 32X preparation requires the user's three original boot ROMs (256-byte 68000
 vectors, 2 KiB master and 1 KiB slave). Their hashes/revisions are part of the

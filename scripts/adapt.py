@@ -203,6 +203,26 @@ put('cartridge-standard.inc',standard.replace(anchor,'''  //mirrors read(): ROM 
 '''+anchor),'ares/md/cartridge/board/standard.cpp')
 s=includes(read('ares/md/cartridge/board/board.cpp'),'ares/md/cartridge/board')
 s=s.replace('#include "'+(a/'ares/md/cartridge/board/standard.cpp').as_posix()+'"','#include "cartridge-standard.inc"')
+realtec=read('ares/md/cartridge/board/realtec.cpp')
+anchor='  auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {'
+decode='''    if(enable)
+      address = (address & (0x20000<<size)-1) + bank * (0x20000<<size);
+    else
+      address = (address & 0x1fff) + 0x7e000;
+    return address >> 1 < rom.size() ? rom[address >> 1] : data;'''
+if realtec.count(anchor)!=1 or realtec.count(decode)!=1: raise SystemExit('unexpected Realtec board decoding')
+put('cartridge-realtec.inc',realtec.replace(anchor,'''  //mirrors read(): the boot window repeats $7E000-$7FFFF until the bank registers enable
+  auto codeOffset(n24 address) const -> u32 override {
+    if(enable)
+      address = (address & (0x20000<<size)-1) + bank * (0x20000<<size);
+    else
+      address = (address & 0x1fff) + 0x7e000;
+    return address >> 1 < rom.size() ? (u32)address : ~0u;
+  }
+
+'''+anchor),'ares/md/cartridge/board/realtec.cpp')
+if s.count('#include "'+(a/'ares/md/cartridge/board/realtec.cpp').as_posix()+'"')!=1: raise SystemExit('unexpected Realtec board include')
+s=s.replace('#include "'+(a/'ares/md/cartridge/board/realtec.cpp').as_posix()+'"','#include "cartridge-realtec.inc"')
 put('cartridge-board.inc',s,'ares/md/cartridge/board/board.cpp')
 s=includes(read('ares/md/cartridge/cartridge.cpp'),'ares/md/cartridge')
 if s.count('#include "'+(a/'ares/md/cartridge/board/board.cpp').as_posix()+'"')!=1: raise SystemExit('unexpected cartridge board include')

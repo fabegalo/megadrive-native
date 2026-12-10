@@ -77,14 +77,18 @@ int main(int argc, char **argv) {
     const std::string profile = argc > 4 ? argv[4] : "md-ntsc-u-no-tmss";
     if (profile != "md-ntsc-u-no-tmss" && profile != "md-ntsc-j-no-tmss" &&
         profile != "md-pal-no-tmss" && profile != "mega-cd-ntsc-u" &&
-        profile != "mega-cd-ntsc-j" && profile != "mega-cd-pal" && profile != "32x-ntsc-u")
+        profile != "mega-cd-ntsc-j" && profile != "mega-cd-pal" && profile != "mega-cd2-ntsc-u" &&
+        profile != "mega-cd2-ntsc-j" && profile != "mega-cd2-pal" && profile != "32x-ntsc-u")
       throw std::runtime_error("unsupported machine profile");
     // Cartridge save wiring travels with the module: "none", "sram:mode:address:size:enable"
-    // or "eeprom:chip:address:size:rsda:wsda:wscl" (validated again by the session).
+    // or "eeprom:chip:address:size:rsda:wsda:wscl", or the "realtec" mapper (validated again by
+    // the session).
     const std::string board = argc > 5 ? argv[5] : "none";
     if (board.find_first_not_of("abcdefghijklmnopqrstuvwxyzACMX0123456789:") != std::string::npos ||
-        !(board == "none" || board.starts_with("sram:") || board.starts_with("eeprom:")) ||
-        (profile.starts_with("mega-cd-") && board != "none"))
+        !(board == "none" || board == "realtec" || board.starts_with("sram:") ||
+          board.starts_with("eeprom:")) ||
+        ((profile.starts_with("mega-cd") || profile == "32x-ntsc-u") && board == "realtec") ||
+        (profile.starts_with("mega-cd") && board != "none"))
       throw std::runtime_error("invalid cartridge board descriptor");
     std::vector<unsigned char> vectors;
     if (profile == "32x-ntsc-u") {

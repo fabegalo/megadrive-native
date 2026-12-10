@@ -198,11 +198,14 @@ Para uma execução delimitada, use as opções `--headless --frames 600`. No mo
 O importador identifica a placa de cada cartucho pelo mesmo contrato do provedor fixado:
 a declaração `RA` do cabeçalho SEGA (SRAM em bytes ímpares, pares ou 16 bits, e seu intervalo)
 e o catálogo do próprio provedor para placas que a ROM não declara: chips EEPROM seriais
-(X24C01, M24C02…M24C65) com linhas SDA/SCL e correções de tamanho de SRAM. O catálogo é lido de
-`external/ares/mia/medium/mega-drive.cpp`/`mega-32x.cpp` fixados; patches e religações de ROM
-nunca são aplicados. Placas que a máquina não modela são recusadas na importação com o motivo:
-Realtec, J-Cart, SVP (Virtua Racing), Game Genie, EEPROM X24C02, hardware de proteção e dumps que
-exigem fiação específica de endereços. O contrato da placa entra na chave AOT e no módulo nativo.
+(X24C01, X24C02, M24C02…M24C65) com linhas SDA/SCL, correções de tamanho de SRAM e o mapeador
+Realtec. O catálogo é lido de `external/ares/mia/medium/mega-drive.cpp`/`mega-32x.cpp` fixados;
+patches e religações de ROM nunca são aplicados. A X24C02 (NBA Jam) usa o protocolo 24C02 padrão e
+roda no modelo M24C02 do provedor; nenhum dos dois modela o buffer de escrita por página. Cartuchos
+Realtec usam o mapeador do provedor (registradores de banco, tamanho e habilitação em
+$400000/$402000/$404000; a janela de boot repete a ROM $7E000-$7FFFF até a habilitação). Placas
+que a máquina não modela são recusadas na importação com o motivo: J-Cart, SVP (Virtua Racing),
+Game Genie, hardware de proteção e dumps que exigem fiação específica de endereços. O contrato da placa entra na chave AOT e no módulo nativo.
 
 A placa padrão Sega decodifica `$A130F1` (habilitação e proteção contra escrita) e os
 registradores de banco de 512 KiB em `$A130F3–$A130FF`. O despacho nativo do 68000 pergunta à
@@ -221,11 +224,13 @@ save manualmente, use a importação do launcher ou apague também o `.meta`; um
 (inclusive os gravados antes deste formato) é aceito. A máquina grava a
 memória alterada cerca de uma vez por segundo, no encerramento e em paradas AOT.
 
-`tests/cartridge_save_smoke.py` monta dois cartuchos sintéticos com código 68000 original: um
+`tests/cartridge_save_smoke.py` monta cartuchos sintéticos com código 68000 original: um
 declara SRAM de 8 KiB em bytes ímpares, incrementa um contador, executa uma rotina por uma janela
-de banco remapeada e confere que uma escrita protegida é ignorada; o outro controla uma EEPROM
-X24C01 bit a bit. Cada um é preparado, executado headless e executado de novo: o programa lê e
-atualiza o que a sessão anterior gravou. Saves corrompidos, curtos e de outro conteúdo são
+de banco remapeada e confere que uma escrita protegida é ignorada; dois controlam EEPROMs
+X24C01 e X24C02 bit a bit (endereço de 7 bits versus seleção de dispositivo, endereço de palavra e
+start repetido). Cada um é preparado, executado headless e executado de novo: o programa lê e
+atualiza o que a sessão anterior gravou. Um cartucho Realtec inicia pela janela espelhada,
+habilita um banco de 512 KiB e precisa executar a rotina pelo deslocamento real da ROM. Saves corrompidos, curtos e de outro conteúdo são
 recusados intactos; um registro de gravação interrompida é aceito.
 
 ```powershell

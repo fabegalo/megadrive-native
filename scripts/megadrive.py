@@ -8,7 +8,10 @@ MEGA_CD={'mega-cd-ntsc-u':'U','mega-cd-ntsc-j':'J','mega-cd-pal':'E'}
 CARTRIDGE={'md-ntsc-u-no-tmss':'NTSC-U','md-ntsc-j-no-tmss':'NTSC-J','md-pal-no-tmss':'PAL'}
 
 # Serial EEPROM types modeled by the pinned provider's M24C device, with their byte capacity.
-EEPROM_CHIPS={'X24C01':128,'M24C01':128,'M24C02':256,'M24C04':512,'M24C08':1024,'M24C16':2048,'M24C32':4096,'M24C64':8192,'M24C65':8192,'M24C128':16384,'M24C256':32768,'M24C512':65536}
+# The Xicor X24C02 speaks the standard 24C02 protocol (device select + 8-bit word address),
+# so it runs on the provider's M24C02; neither model buffers or wraps page writes.
+PROVIDER_CHIP={'X24C02':'M24C02'}
+EEPROM_CHIPS={'X24C01':128,'X24C02':256,'M24C01':128,'M24C02':256,'M24C04':512,'M24C08':1024,'M24C16':2048,'M24C32':4096,'M24C64':8192,'M24C65':8192,'M24C128':16384,'M24C256':32768,'M24C512':65536}
 
 @functools.lru_cache(None)
 def ares_boards(name):
@@ -44,7 +47,8 @@ def cartridge_board(data,system):
     if system=='md':
         if text(0x120)=='Game Genie':raise ValueError('Game Genie is a pass-through device; it is not exposed')
         if text(0x150)=='Virtua Racing':raise ValueError('Virtua Racing requires the SVP (SSP1601) chip, which still needs native code preparation')
-    if facts.get('board'):raise ValueError(f'The {facts["board"]} cartridge mapper is not implemented')
+    # Realtec: the provider's bank/size/enable mapper; native dispatch follows its live decode.
+    if facts.get('board') not in (None,'REALTEC'):raise ValueError(f'The {facts["board"]} cartridge mapper is not implemented')
     if facts.get('jcart'):raise ValueError('J-Cart controller ports are not implemented')
     if facts.get('rewired') or any(serial==s and len(data)>=n for s,n in rewired if system=='md'):raise ValueError('This dump needs board-specific ROM address wiring that is not implemented')
     if facts.get('patch'):raise ValueError('This cartridge relies on unmodeled copy-protection hardware')
@@ -67,13 +71,17 @@ def cartridge_board(data,system):
         save={'type':'eeprom','chip':e['mode'],'address':address,'size':e['size'],'rsda':e.get('rsda',0),'wsda':e.get('wsda',0),'wscl':e.get('wscl',0)}
     elif ram and ram.get('mode') and ram.get('size'):
         save={'type':'sram','mode':ram['mode'],'address':ram['address'],'size':ram['size'],'enable':bool(ram['enable']) and system=='md'}
+    if facts.get('board')=='REALTEC':
+        if save:raise ValueError('Realtec boards with save memory are not described by the provider')
+        return {'board':'realtec','save':None,'source':'provider catalogue'}
     return {'board':'sega-standard','save':save,'source':'provider catalogue' if digest in boards else 'header'}
 
 def board_descriptor(board):
+    if board and board.get('board')=='realtec':return 'realtec'
     s=board and board['save']
     if not s:return 'none'
     if s['type']=='sram':return f"sram:{s['mode']}:{s['address']}:{s['size']}:{int(s['enable'])}"
-    return f"eeprom:{s['chip']}:{s['address']}:{s['size']}:{s['rsda']}:{s['wsda']}:{s['wscl']}"
+    return f"eeprom:{PROVIDER_CHIP.get(s['chip'],s['chip'])}:{s['address']}:{s['size']}:{s['rsda']}:{s['wsda']}:{s['wscl']}"
 
 def inspect_32x_firmware(directory):
     directory=pathlib.Path(directory).resolve()

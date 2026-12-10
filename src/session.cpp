@@ -377,6 +377,10 @@ struct Session : ares::Platform {
       f.push_back(part);
     if (f.size() == 1 && f[0] == "none")
       return;
+    if (f.size() == 1 && f[0] == "realtec" && !mega32X) {
+      cartPak->setAttribute("board", "REALTEC");  // provider mapper; it has no save memory
+      return;
+    }
     bool sram = !f.empty() && f[0] == "sram";
     auto number = [&](unsigned i, unsigned limit) {
       std::size_t used = 0;

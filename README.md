@@ -231,12 +231,15 @@ physical-device behavior requires separate validation.
 The importer identifies each cartridge's board with the same contract the pinned
 provider uses: the SEGA header's `RA` backup declaration (odd, even or 16-bit SRAM and
 its range) plus the provider's own catalogue of boards whose wiring a ROM cannot
-declare: serial EEPROM chips (X24C01, M24C02…M24C65) with their SDA/SCL lines, and
-SRAM size corrections. That catalogue is read from the pinned
+declare: serial EEPROM chips (X24C01, X24C02, M24C02…M24C65) with their SDA/SCL lines,
+SRAM size corrections and the Realtec mapper. That catalogue is read from the pinned
 `external/ares/mia/medium/mega-drive.cpp`/`mega-32x.cpp`; its ROM patches and
-re-wirings are never applied. Boards the machine does not model are refused at import
-with the reason: Realtec, J-Cart, SVP (Virtua Racing), Game Genie, X24C02 EEPROM,
-copy-protection hardware and dumps that need board-specific ROM address wiring.
+re-wirings are never applied. The X24C02 (NBA Jam) uses the standard 24C02 protocol and runs
+on the provider's M24C02 model; neither models page-write buffering. Realtec cartridges use the
+provider's mapper ($400000/$402000/$404000 bank, size and enable registers; the boot window
+repeats ROM $7E000-$7FFFF until enabled). Boards the machine does not model are refused at
+import with the reason: J-Cart, SVP (Virtua Racing), Game Genie, copy-protection hardware and
+dumps that need board-specific ROM address wiring.
 The board contract is part of the AOT key and compiled into the native module.
 
 The Sega standard board decodes `$A130F1` (save enable and write protect) and the
@@ -255,11 +258,13 @@ To replace a save by hand, use the launcher's import or delete its `.meta` as we
 a save without a record (including ones written before this format) is accepted.
 The machine writes changed memory about once per second, at shutdown and at AOT stops.
 
-`tests/cartridge_save_smoke.py` builds two synthetic cartridges from original 68000 code:
+`tests/cartridge_save_smoke.py` builds synthetic cartridges from original 68000 code:
 one declares 8 KiB odd-byte SRAM, increments a counter in it, runs a routine through a
-remapped bank window and checks that a write-protected store is ignored; the other drives
-an X24C01 EEPROM bit by bit. Each is prepared, run headless and run again: the program
-reads back and updates what the previous session stored. Corrupt, short and foreign
+remapped bank window and checks that a write-protected store is ignored; two drive an
+X24C01 and an X24C02 EEPROM bit by bit (7-bit address versus device select, word address
+and repeated start). Each is prepared, run headless and run again: the program
+reads back and updates what the previous session stored. A Realtec fixture boots through
+the mirrored window, enables a 512 KiB bank and must run its routine from the real ROM offset. Corrupt, short and foreign
 saves are refused untouched; an interrupted-save record is accepted.
 
 ~~~sh
