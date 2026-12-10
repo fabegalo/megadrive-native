@@ -78,8 +78,10 @@ qt_add_resources(megadrive-native launcher_assets PREFIX /assets
   FILES "${LAUNCHER_PROJECT_ROOT}/docs/assets/megadrive-native-banner.webp" assets/app-icon.svg)
 qt_add_resources(megadrive-native launcher_i18n PREFIX /i18n BASE i18n FILES i18n/pt_BR.json)
 
-# Windows: copy the Qt runtime next to the executable so it starts from Explorer.
+# Windows: embed the executable icon and copy the Qt runtime next to the executable
+# so it starts from Explorer.
 if(WIN32)
+  target_sources(megadrive-native PRIVATE assets/app-icon.rc)
   option(MDN_LAUNCHER_DEPLOY "Copy the Qt runtime next to megadrive-native.exe" ON)
   find_program(LAUNCHER_WINDEPLOYQT windeployqt HINTS "${QT6_INSTALL_PREFIX}/bin" "${Qt6_DIR}/../../../bin")
   if(MDN_LAUNCHER_DEPLOY AND LAUNCHER_WINDEPLOYQT)
