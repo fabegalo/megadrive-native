@@ -5,9 +5,15 @@ a=root/'external/ares'; out=pathlib.Path(sys.argv[1]); out.mkdir(parents=True,ex
 # Obsolete build-owned source from the former dormant SH-2 integration.
 if (out/'sh2.cpp').is_file(): (out/'sh2.cpp').unlink()
 lock=json.loads((root/'deps.lock.json').read_text())
-rev=subprocess.check_output(['git','-C',str(a),'rev-parse','HEAD'],text=True).strip()
-if rev!=lock['ares']['revision']: raise SystemExit('ares revision mismatch')
-subprocess.run(['git','-C',str(a),'diff','--exit-code','HEAD','--','ares','nall','libco','thirdparty','LICENSE'],check=True,stdout=subprocess.DEVNULL)
+# A checkout is checked with Git; a release package against its exported Git blob ids.
+if (a/'.git').exists() or not (a.parent/'ares-source.json').exists():
+    rev=subprocess.check_output(['git','-C',str(a),'rev-parse','HEAD'],text=True).strip()
+    if rev!=lock['ares']['revision']: raise SystemExit('ares revision mismatch')
+    subprocess.run(['git','-C',str(a),'diff','--exit-code','HEAD','--','ares','nall','libco','thirdparty','mia','LICENSE'],check=True,stdout=subprocess.DEVNULL)
+else:
+    sys.path.insert(0,str(root/'scripts'))
+    from verify_package import verify_ares_export
+    verify_ares_export(a,lock['ares']['revision'])
 receipts={}
 def read(p): return (a/p).read_text(encoding='utf-8')
 def put(name,s,origin):

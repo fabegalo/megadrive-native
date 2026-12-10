@@ -22,6 +22,11 @@
 #include <memory>
 
 namespace nl {
+// A release package (package-manifest.json beside the launcher's root) keeps user data
+// outside itself; MDN_DATA_DIR overrides. Development checkouts use <root>/.local.
+bool is_package(const QString& root);
+QString cli_data_dir(const QString& root);
+
 class Launcher : public QObject {
     Q_OBJECT
     Q_PROPERTY(nl::EntryFilterModel* games READ games CONSTANT)
@@ -32,6 +37,11 @@ class Launcher : public QObject {
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString root READ root CONSTANT)
     Q_PROPERTY(QString dataDir READ dataDir CONSTANT)
+    Q_PROPERTY(QString cliDataDir READ cliDataDir CONSTANT)
+    Q_PROPERTY(bool packaged READ packaged CONSTANT)
+    Q_PROPERTY(QString updateChannel READ updateChannel WRITE setUpdateChannel NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap updateInfo READ updateInfo NOTIFY updateChanged)
+    Q_PROPERTY(bool updateChecking READ updateChecking NOTIFY updateChanged)
     Q_PROPERTY(QString platformName READ platformName CONSTANT)
     Q_PROPERTY(bool hostSupported READ hostSupported CONSTANT)
     Q_PROPERTY(QStringList fileFilters READ fileFilters CONSTANT)
@@ -93,6 +103,12 @@ public:
     QString version() const;
     QString root() const { return root_; }
     QString dataDir() const { return data_dir_; }
+    QString cliDataDir() const { return cli_data_; }
+    bool packaged() const { return packaged_; }
+    QString updateChannel() const;
+    void setUpdateChannel(const QString& value);
+    QVariantMap updateInfo() const { return update_info_; }
+    bool updateChecking() const { return update_ != nullptr; }
     QString platformName() const;
     bool hostSupported() const;
     QStringList fileFilters() const;
@@ -160,8 +176,9 @@ public:
     Q_INVOKABLE void setActiveFirmware(const QString& role, const QString& id);
     // {canPrepare, canPlay, reason}: reason explains a disabled action (English).
     Q_INVOKABLE QVariantMap actions(const QString& id) const;
-    // Battery/backup memory the native machine persists under .local/state (src/session.cpp):
-    // {available, path, kind, size, modified}. Import replaces it only with an equal-size image.
+    // Battery/backup memory the native machine persists under <data>/state (src/session.cpp):
+    // {available, path, kind, size, modified}. Import replaces it only with an equal-size image
+    // and keeps the previous save beside it as a timestamped .bak.
     Q_INVOKABLE QVariantMap saveData(const QString& id) const;
     Q_INVOKABLE bool exportSave(const QString& id, const QUrl& file);
     Q_INVOKABLE bool importSave(const QString& id, const QUrl& file);
@@ -177,6 +194,8 @@ public:
     Q_INVOKABLE void openUrl(const QString& url) const;
     Q_INVOKABLE void openProjectFile(const QString& relative) const;
     Q_INVOKABLE void copyText(const QString& text) const;
+    // Runs scripts/update.py (GitHub Releases, read-only); nothing is downloaded or installed.
+    Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE QString formatSize(double bytes) const;
     Q_INVOKABLE QString formatDate(double ms) const;
     Q_INVOKABLE QString formatDuration(double ms) const;
@@ -187,6 +206,7 @@ signals:
     void activityChanged();
     void toolchainChanged();
     void jobChanged();
+    void updateChanged();
     void settingsChanged();
     void entryRemoved(const QString& id);
     // level: info | success | warning | error. Texts are English; the UI translates.
@@ -210,10 +230,16 @@ private:
     void kill_tree(bool force);
     QString data_file(const QString& name) const;
     QString save_path(const Entry& entry) const;
+    // Content folders and the CLI's data: the checkout, or the user data folder of a package.
+    QString content_root() const { return packaged_ ? cli_data_ : root_; }
 
     QString root_;
     QString data_dir_;
     QString python_override_;
+    QString cli_data_;
+    bool packaged_{};
+    QPointer<QProcess> update_;
+    QVariantMap update_info_;
     QJsonObject settings_;
     EntryListModel model_;
     std::unique_ptr<EntryFilterModel> games_;

@@ -17,6 +17,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QSysInfo>
 
 #ifndef Q_OS_WIN
@@ -55,6 +56,8 @@ QString local_path(const QUrl& url) {
 
 Launcher::Launcher(QString root, QString data_dir, QString python_override, QObject* parent)
     : QObject(parent), root_(std::move(root)), data_dir_(std::move(data_dir)), python_override_(std::move(python_override)) {
+    packaged_ = is_package(root_);
+    cli_data_ = cli_data_dir(root_);
     games_ = std::make_unique<EntryFilterModel>(&model_);
     recent_ = std::make_unique<EntryFilterModel>(&model_);
     recent_->setSortMode(QStringLiteral("recent"));
@@ -97,7 +100,8 @@ void Launcher::initialize() {
     if (!settings_.contains(QStringLiteral("folders"))) {
         QJsonArray folders;
         for (const auto& relative : seed_folders_ ? console::default_folders() : QStringList{}) {
-            const QString folder = QDir(root_).filePath(relative);
+            const QString folder = QDir(content_root()).filePath(relative);
+            if (packaged_) QDir().mkpath(folder); // a package's empty content folders, outside the package
             if (QFileInfo(folder).isDir()) folders.push_back(QDir::cleanPath(folder));
         }
         settings_.insert(QStringLiteral("folders"), folders);
@@ -497,7 +501,7 @@ int Launcher::favoriteCount() const {
 }
 
 QVariantList Launcher::firmwareSlots() const {
-    return console::firmware_slots(model_.entries(), settings_.value(QStringLiteral("activeFirmware")).toObject().toVariantMap(), root_);
+    return console::firmware_slots(model_.entries(), settings_.value(QStringLiteral("activeFirmware")).toObject().toVariantMap(), content_root());
 }
 
 bool Launcher::firmwareReady() const {
@@ -551,8 +555,9 @@ void Launcher::checkToolchain() {
     emit activityChanged();
     const QString python = python_override_.isEmpty() ? pythonPath() : python_override_;
     const QString dev = devEnvironment();
-    pool_.start([this, python, dev] {
-        Toolchain result = detect_toolchain(python, dev, console::build_tools());
+    const QStringList configured_tools = console::build_tools(QFileInfo::exists(QDir(buildDir()).filePath(QStringLiteral("CMakeCache.txt"))));
+    pool_.start([this, python, dev, configured_tools] {
+        Toolchain result = detect_toolchain(python, dev, configured_tools, root_);
         QMetaObject::invokeMethod(this, [this, result] {
             toolchain_ = result;
             toolchain_checking_ = false;
@@ -604,7 +609,7 @@ void Launcher::setBuildDir(const QUrl& folder) {
 
 // Same locations as the native machine: per-ROM cartridge memory, per-profile Mega-CD backup RAM.
 QString Launcher::save_path(const Entry& e) const {
-    const QDir state(QDir(root_).filePath(QStringLiteral(".local/state")));
+    const QDir state(QDir(cli_data_).filePath(QStringLiteral("state")));
     if (e.system == QLatin1String("mega-cd")) {
         const Entry* bios = console::active_firmware(model_.entries(), settings_.value(QStringLiteral("activeFirmware")).toObject().toVariantMap(),
                                                      QStringLiteral("mega-cd-bios"));
@@ -661,6 +666,7 @@ bool Launcher::importSave(const QString& id, const QUrl& file) {
     if (!incoming.open(QIODevice::ReadOnly) || incoming.size() != current.size())
         return fail(QStringLiteral("The save must have exactly the same size as the game's memory"), QString::number(current.size()));
     const QByteArray bytes = incoming.readAll(), old = current.readAll();
+    current.close(); // Windows cannot replace a file that is still open
     // The session names the owner: ROM hash for cartridges, console profile (its folder) for backup RAM.
     QString owner = e->system == QLatin1String("mega-cd") ? QFileInfo(path).dir().dirName() : e->sha256;
     QFile meta(path + QStringLiteral(".meta"));
@@ -669,13 +675,18 @@ bool Launcher::importSave(const QString& id, const QUrl& file) {
         const auto at = words.indexOf(QStringLiteral("owner"));
         if (at >= 0 && at + 1 < words.size()) owner = words[at + 1];
     }
+    meta.close();
     const auto hash = [](const QByteArray& data) { return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()); };
     const QByteArray record = QStringLiteral("mdn-save 1\nowner %1\nsha256 %2\nprevious %3\n").arg(owner, hash(bytes), hash(old)).toUtf8();
+    // The previous save (and its record) stays beside it, timestamped.
+    const QString backup = path + QDateTime::currentDateTime().toString(QStringLiteral(".yyyyMMdd-HHmmss")) + QStringLiteral(".bak");
+    if (!QFile::copy(path, backup) || (meta.exists() && !QFile::copy(meta.fileName(), backup + QStringLiteral(".meta"))))
+        return fail(QStringLiteral("The current save could not be backed up"), QDir::toNativeSeparators(backup));
     QSaveFile recordFile(meta.fileName()), dataFile(path);
     if (!recordFile.open(QIODevice::WriteOnly) || recordFile.write(record) != record.size() || !recordFile.commit() ||
         !dataFile.open(QIODevice::WriteOnly) || dataFile.write(bytes) != bytes.size() || !dataFile.commit())
         return fail(QStringLiteral("The save could not be imported"), QDir::toNativeSeparators(path));
-    emit notify(QStringLiteral("success"), QStringLiteral("Save imported"), QDir::toNativeSeparators(path), {});
+    emit notify(QStringLiteral("success"), QStringLiteral("Save imported"), QDir::toNativeSeparators(backup), {});
     changed();
     return true;
 }
@@ -698,6 +709,8 @@ bool Launcher::start_job(const QString& id, const QString& mode) {
     auto env = toolchain_.environment;
     env.insert(QStringLiteral("PYTHONUNBUFFERED"), QStringLiteral("1"));
     env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    env.insert(QStringLiteral("PYTHONDONTWRITEBYTECODE"), QStringLiteral("1"));
+    if (packaged_) env.insert(QStringLiteral("MDN_DATA_DIR"), cli_data_);
     process->setProcessEnvironment(env);
     process->setWorkingDirectory(root_);
     process->setProcessChannelMode(QProcess::MergedChannels);
@@ -935,7 +948,10 @@ void Launcher::setDevEnvironment(const QString& v) {
 }
 QString Launcher::buildDir() const {
     const QString value = settings_.value(QStringLiteral("buildDir")).toString();
-    return value.isEmpty() ? QDir::toNativeSeparators(QDir(root_).filePath(QStringLiteral("build"))) : value;
+    // The CLI's own default (scripts/megadrive.py): it configures this folder on first preparation.
+    return value.isEmpty() ? QDir::toNativeSeparators(packaged_ ? QDir(cli_data_).filePath(QStringLiteral("build"))
+                                                                : QDir(root_).filePath(QStringLiteral("build")))
+                           : value;
 }
 QStringList Launcher::folders() const {
     QStringList list;
@@ -946,8 +962,8 @@ QStringList Launcher::folders() const {
 // ---------------------------------------------------------------- helpers
 
 void Launcher::openFolder(const QString& path) const {
-    // The README's content folders are created on request, inside the checkout only.
-    if (!QFileInfo::exists(path) && QDir::cleanPath(QDir::fromNativeSeparators(path)).startsWith(QDir::cleanPath(root_) + QLatin1Char('/')))
+    // The README's content folders are created on request, inside the content root only.
+    if (!QFileInfo::exists(path) && QDir::cleanPath(QDir::fromNativeSeparators(path)).startsWith(QDir::cleanPath(content_root()) + QLatin1Char('/')))
         QDir().mkpath(path);
     const QFileInfo info(path);
 #ifdef Q_OS_WIN
@@ -963,6 +979,51 @@ void Launcher::openProjectFile(const QString& relative) const {
     QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(root_).filePath(relative)));
 }
 void Launcher::copyText(const QString& text) const { QGuiApplication::clipboard()->setText(text); }
+
+// ---------------------------------------------------------------- package and updates
+
+bool is_package(const QString& root) { return QFileInfo::exists(QDir(root).filePath(QStringLiteral("package-manifest.json"))); }
+
+QString cli_data_dir(const QString& root) {
+    const QString chosen = qEnvironmentVariable("MDN_DATA_DIR");
+    if (!chosen.isEmpty()) return QDir(chosen).absolutePath();
+    if (is_package(root))
+        return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath(QStringLiteral("megadrive-native"));
+    return QDir(root).filePath(QStringLiteral(".local"));
+}
+
+QString Launcher::updateChannel() const { return settings_.value(QStringLiteral("updateChannel")).toString(QStringLiteral("auto")); }
+void Launcher::setUpdateChannel(const QString& v) {
+    if (v == updateChannel() || !QStringList{QStringLiteral("auto"), QStringLiteral("stable"), QStringLiteral("beta"), QStringLiteral("alpha")}.contains(v)) return;
+    settings_.insert(QStringLiteral("updateChannel"), v);
+    save_settings();
+    emit settingsChanged();
+}
+
+void Launcher::checkUpdates() {
+    if (update_) return;
+    if (!toolchain_.pythonReady()) {
+        update_info_ = {{QStringLiteral("error"), toolchain_.problem}};
+        emit updateChanged();
+        return;
+    }
+    auto* process = new QProcess(this);
+    update_ = process;
+    configure_child(*process);
+    process->setProcessEnvironment(toolchain_.environment);
+    process->setWorkingDirectory(root_);
+    connect(process, &QProcess::finished, this, [this, process] {
+        process->deleteLater();
+        const auto json = QJsonDocument::fromJson(process->readAllStandardOutput().trimmed().split('\n').last()).object();
+        update_info_ = json.isEmpty() ? QVariantMap{{QStringLiteral("error"), QStringLiteral("The update check did not answer")}} : json.toVariantMap();
+        update_info_.insert(QStringLiteral("checkedAt"), static_cast<double>(now_ms()));
+        update_ = nullptr;
+        emit updateChanged();
+    });
+    process->start(toolchain_.python.first(), toolchain_.python.mid(1) + QStringList{QDir(root_).filePath(QStringLiteral("scripts/update.py")),
+                                                                                       QStringLiteral("--channel"), updateChannel()});
+    emit updateChanged();
+}
 
 QString Launcher::formatSize(double bytes) const {
     const QLocale locale = language() == QLatin1String("pt-BR") ? QLocale(QLocale::Portuguese, QLocale::Brazil) : QLocale();

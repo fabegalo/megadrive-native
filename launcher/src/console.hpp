@@ -19,7 +19,8 @@ int qt_key_to_vk(int qt_key); // 0 when the key cannot be bound
 QString key_name(int vk);
 QStringList scan_suffixes();   // lower case, without the dot
 QStringList default_folders(); // relative to the project root, scanned when present
-QStringList build_tools();     // executables preparation needs on PATH
+// Executables preparation needs on PATH; an unconfigured build folder also needs Ninja and Clang.
+QStringList build_tools(bool configured);
 QStringList file_filters();    // file dialog filters (English; the UI translates them)
 
 // Firmware the user selected for a role, or the first ready one.

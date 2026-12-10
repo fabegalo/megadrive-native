@@ -6,7 +6,9 @@
 # image-format plugin, when present, decodes the project banner.
 cmake_minimum_required(VERSION 3.24)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  project(megadrive-native-launcher VERSION 0.1.0 LANGUAGES CXX)
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" MDN_VERSION LIMIT_COUNT 1)
+  string(REGEX MATCH "^[0-9]+[.][0-9]+[.][0-9]+" MDN_VERSION_CORE "${MDN_VERSION}")
+  project(megadrive-native-launcher VERSION ${MDN_VERSION_CORE} LANGUAGES CXX)
   set(MDN_LAUNCHER ON)
   enable_testing()
 endif()
@@ -45,7 +47,7 @@ set_target_properties(megadrive-native PROPERTIES
   MACOSX_BUNDLE_GUI_IDENTIFIER org.megadrivenative.launcher
   MACOSX_BUNDLE_BUNDLE_NAME megadrive-native)
 target_compile_definitions(megadrive-native PRIVATE
-  LAUNCHER_VERSION="${PROJECT_VERSION}"
+  LAUNCHER_VERSION="${MDN_VERSION}"
   LAUNCHER_PROJECT_ROOT="${LAUNCHER_PROJECT_ROOT}")
 target_include_directories(megadrive-native PRIVATE src)
 target_link_libraries(megadrive-native PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
@@ -110,7 +112,8 @@ if(Python3_FOUND)
     PASS_REGULAR_EXPRESSION "automation: passed" FAIL_REGULAR_EXPRESSION "automation: FAIL")
   set_tests_properties(launcher-ui-restore PROPERTIES FIXTURES_REQUIRED "launcher_content;launcher_library"
     PASS_REGULAR_EXPRESSION "automation: loaded 9 entries.*automation: passed" FAIL_REGULAR_EXPRESSION "automation: FAIL")
-  set(LAUNCHER_TEST_ENV "QT_QPA_PLATFORM=offscreen" "QT_QUICK_BACKEND=software")
+  # The CLI data (saves) of the UI tests stays inside the test directory.
+  set(LAUNCHER_TEST_ENV "QT_QPA_PLATFORM=offscreen" "QT_QUICK_BACKEND=software" "MDN_DATA_DIR=${LAUNCHER_TEST_DIR}/cli")
   if(WIN32)
     get_target_property(LAUNCHER_QT_CORE Qt6::Core IMPORTED_LOCATION_RELEASE)
     if(NOT LAUNCHER_QT_CORE)

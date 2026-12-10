@@ -497,6 +497,10 @@ struct Session : ares::Platform {
 };
 int main(int argc, char **argv) {
   try {
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+      std::cout << "megadrive-native " << MDN_VERSION << '\n';
+      return 0;
+    }
     if (argc < 3)
       throw std::runtime_error("usage: mdn-machine ROM prepared-directory "
                                "[--headless] [--frames N] [--state-dir PATH]");
@@ -584,7 +588,7 @@ int main(int argc, char **argv) {
     session.saveState();
     auto &h = session.host;
     std::ostringstream result;
-    result << "{\"blocked\":" << (mdn::blocked ? "true" : "false") << ",\"frames\":" << h.frames
+    result << "{\"version\":\"" << MDN_VERSION << "\",\"blocked\":" << (mdn::blocked ? "true" : "false") << ",\"frames\":" << h.frames
            << ",\"recent_fps\":" << h.recent_fps << ",\"m68k_native\":" << mdn::m68k_retired
            << ",\"z80_native\":" << mdn::z80_retired << ",\"sub68k_native\":" << mdn::sub68k_retired
            << ",\"sh2_master_native\":" << mdn::shm_retired

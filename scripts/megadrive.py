@@ -1,6 +1,13 @@
 """Read-only import, offline AOT preparation, verified cache and supervised sessions."""
 import argparse,functools,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+VERSION=(ROOT/'VERSION').read_text(encoding='utf-8').strip()
+# A release package keeps user data outside its own folder (the launcher sets MDN_DATA_DIR),
+# so replacing the package keeps the catalog, preparations, saves and build cache.
+DATA=os.environ.get('MDN_DATA_DIR')
+LOCAL=pathlib.Path(DATA).resolve() if DATA else ROOT/'.local'
+BUILD=LOCAL/'build' if DATA else ROOT/'build'
+CONTENT=LOCAL/'content' if DATA else ROOT/'content'
 def sha(data):return hashlib.sha256(data).hexdigest()
 # Mega-CD console profile -> required BIOS header region; each profile is qualified separately.
 # Model 2 units carry the "CD2 BOOT ROM" with a "<region> 2" header; CDX/Multi-Mega are other units.
@@ -163,6 +170,14 @@ def cmake():
     value=shutil.which('cmake')
     if not value:raise ValueError('CMake not found: run from a C++ developer shell with CMake and Clang on PATH')
     return value
+def configure(build):
+    """A build directory without a CMake cache (first preparation) is configured with Ninja and Clang."""
+    import shutil
+    if (build/'CMakeCache.txt').is_file():return
+    cc,cxx=('clang-cl','clang-cl') if os.name=='nt' else ('clang','clang++')
+    missing=[tool for tool in ('ninja',cxx) if not shutil.which(tool)]
+    if missing:raise ValueError('Missing preparation tools: '+', '.join(missing)+' (see Requirements in the README)')
+    run([cmake(),'-S',ROOT,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER='+cc,'-DCMAKE_CXX_COMPILER='+cxx,'-DPython3_EXECUTABLE='+sys.executable])
 def compiler_identity(build):
     cache=(build/'CMakeCache.txt').read_text()
     import re
@@ -213,6 +228,7 @@ def validate_variants(directory):
 
 def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None,cold=False,tmss=None):
     content=inspect(path,profile);build=build.resolve()
+    configure(build)
     # board: test fixtures only (synthetic ROMs absent from the provider catalogue)
     if board is not None:content['board']=board
     if (profile=='32x-ntsc-u') != bool(firmware):raise ValueError('32X requires three verified original boot ROMs')
@@ -221,12 +237,12 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     write_compiler_stamp(build,compiler)
     run([cmake(),'--build',build,'--target','mdn-codegen','--parallel','4'])
     if compiler_identity(build)!=compiler:raise ValueError('Compiler configuration/profile changed during code generation; prepare again')
-    files=[ROOT/'CMakeLists.txt',ROOT/'deps.lock.json']+sorted((ROOT/'src').glob('*'))+sorted((ROOT/'scripts').glob('*.py'))
+    files=[ROOT/'CMakeLists.txt',ROOT/'deps.lock.json',ROOT/'VERSION']+sorted((ROOT/'src').glob('*'))+sorted((ROOT/'scripts').glob('*.py'))
     tools={str(p.relative_to(ROOT)):sha(p.read_bytes()) for p in files if p.is_file()}
-    discovery=ROOT/'.local/discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
+    discovery=LOCAL/'discovery'/content['sha256'];discovery.mkdir(parents=True,exist_ok=True)
     if cold:
         # Cold preparation: static analysis only; captured session variants are not inputs.
-        discovery=ROOT/'.local/cold-empty';discovery.mkdir(parents=True,exist_ok=True)
+        discovery=LOCAL/'cold-empty';discovery.mkdir(parents=True,exist_ok=True)
         if any(discovery.iterdir()):raise ValueError(f'{discovery} must stay empty')
     validate_variants(discovery)
     key={'schema':2,'rom_sha256':content['sha256'],'sources':tools,'compiler':compiler,'host':sys.platform+'-'+platform.machine(),'profile':profile,'native_abi':3,'variants':{p.name:sha(p.read_bytes()) for p in sorted(discovery.glob('*.bin'))}}
@@ -235,7 +251,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     key['board']=board_descriptor(content.get('board'))
     key['tmss']={k:tmss[k] for k in ('size','sha256')} if tmss else None
     key['cold']=cold
-    directory=ROOT/'.local/aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
+    directory=LOCAL/'aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')
     if not generator.is_file():raise ValueError('Build mdn-codegen first')
     validate_variants(discovery)
@@ -277,9 +293,10 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     staged=build/'native-receipt.pending';staged.write_text(json.dumps({'binary_sha256':receipt['binary_sha256'],'key':key},indent=2));os.replace(staged,ledger)
     return directory,receipt,exe
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['import','prepare','run','play']);parser.add_argument('rom',type=pathlib.Path);parser.add_argument('--build',type=pathlib.Path,default=ROOT/'build');parser.add_argument('--headless',action='store_true');parser.add_argument('--frames',type=int,default=0)
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['import','prepare','run','play']);parser.add_argument('rom',type=pathlib.Path);parser.add_argument('--build',type=pathlib.Path,default=BUILD);parser.add_argument('--headless',action='store_true');parser.add_argument('--frames',type=int,default=0)
+    parser.add_argument('--version',action='version',version='megadrive-native '+VERSION)
     parser.add_argument('--profile',choices=[*CARTRIDGE,*MEGA_CD,'32x-ntsc-u'],default='md-ntsc-u-no-tmss')
-    parser.add_argument('--firmware-dir',type=pathlib.Path,default=ROOT/'content/bios/32x')
+    parser.add_argument('--firmware-dir',type=pathlib.Path,default=CONTENT/'bios/32x')
     parser.add_argument('--disc',type=pathlib.Path)
     parser.add_argument('--tmss',type=pathlib.Path,help="the console's original 2 KiB TMSS ROM (-tmss profiles)")
     parser.add_argument('--state-dir',type=pathlib.Path)
@@ -298,7 +315,7 @@ def main():
     if a.frames<0 or a.frames>36000:raise ValueError('Frame limit must be 0..36000')
     if not 0<=a.audio_start_frame<=36000:raise ValueError('Audio capture frame must be 0..36000')
     if a.command=='import':
-        content=inspect(a.rom,a.profile);directory=ROOT/'.local/catalog';directory.mkdir(parents=True,exist_ok=True);(directory/(content['sha256']+'.json')).write_text(json.dumps(content,indent=2))
+        content=inspect(a.rom,a.profile);directory=LOCAL/'catalog';directory.mkdir(parents=True,exist_ok=True);(directory/(content['sha256']+'.json')).write_text(json.dumps(content,indent=2))
         if disc:(directory/(disc['sha256']+'.json')).write_text(json.dumps(disc,indent=2))
         if firmware:
             for e in firmware.values():(directory/(e['sha256']+'.json')).write_text(json.dumps(e,indent=2))
@@ -327,7 +344,9 @@ def main():
     if a.keymap:args+=['--keymap',a.keymap]
     if a.headless:args+=['--headless']
     if a.frames:args+=['--frames',str(a.frames)]
-    return subprocess.run([str(x) for x in args],timeout=900 if a.headless else None).returncode
+    env=dict(os.environ)
+    if (ROOT/'vcruntime140.dll').exists():env['PATH']=str(ROOT)+os.pathsep+env.get('PATH','')  # packaged Microsoft C++ runtime
+    return subprocess.run([str(x) for x in args],timeout=900 if a.headless else None,env=env).returncode
 if __name__=='__main__':
     try:sys.exit(main())
     except (ValueError,OSError,subprocess.SubprocessError) as e:print('Blocked:',e,file=sys.stderr);sys.exit(1)

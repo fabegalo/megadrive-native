@@ -38,6 +38,7 @@ struct Toolchain {
 void configure_child(QProcess& process);
 
 // Blocking: run it on a worker thread. devEnvironment: "auto" or "inherit".
+// root: the project or package folder, whose tools/ directory is searched first.
 Toolchain detect_toolchain(const QString& python_override, const QString& dev_environment,
-                           const QStringList& build_tools);
+                           const QStringList& build_tools, const QString& root);
 } // namespace nl

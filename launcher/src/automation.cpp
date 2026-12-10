@@ -1,11 +1,13 @@
 #include "automation.hpp"
 
+#include "entry_model.hpp"
 #include "launcher.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,6 +15,7 @@
 #include <QQuickWindow>
 #include <QTextStream>
 #include <QTimer>
+#include <QUrl>
 
 #include <atomic>
 #include <cstdio>
@@ -65,8 +68,59 @@ void Automation::start() {
         if (!launcher_.toolchain().value(QStringLiteral("pythonReady")).toBool())
             fail(QStringLiteral("Python was not found: ") + launcher_.toolchain().value(QStringLiteral("problem")).toString());
         if (!options_.imports.isEmpty()) launcher_.importPaths(options_.imports);
-        wait_idle([this] { step(); });
+        wait_idle([this] {
+            if (!options_.imports.isEmpty()) check_saves();
+            step();
+        });
     });
+}
+
+// Save export, import and backup, and keyboard/pad settings, on a cartridge's save memory in the
+// CLI data folder. An existing save is never touched; the check removes what it created.
+void Automation::check_saves() {
+    QString id;
+    for (int row = 0; row < launcher_.games()->count() && id.isEmpty(); ++row) {
+        const auto e = launcher_.entry(launcher_.games()->idAt(row));
+        if (e.value(QStringLiteral("system")).toString() == QLatin1String("megadrive") && !e.value(QStringLiteral("sha256")).toString().isEmpty())
+            id = e.value(QStringLiteral("id")).toString();
+    }
+    if (id.isEmpty()) return fail(QStringLiteral("save check: no cartridge in the library"));
+    const QDir folder(QDir(launcher_.cliDataDir()).filePath(QStringLiteral("state/cartridge/") + launcher_.entry(id).value(QStringLiteral("sha256")).toString()));
+    if (folder.exists()) return fail(QStringLiteral("save check: refusing to touch an existing save in ") + folder.path());
+    const auto put = [](const QString& path, const QByteArray& data) {
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+    };
+    const auto get = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QString save = folder.filePath(QStringLiteral("save.ram")), exported = folder.filePath(QStringLiteral("exported.srm")),
+                  wrong = folder.filePath(QStringLiteral("wrong.srm")), incoming = folder.filePath(QStringLiteral("incoming.srm"));
+    if (!QDir().mkpath(folder.path()) || !put(save, QByteArray(8, 'A')) || !put(incoming, QByteArray(8, 'B')) || !put(wrong, QByteArray(9, 'C')))
+        return fail(QStringLiteral("save check: cannot write test files"));
+    if (!launcher_.saveData(id).value(QStringLiteral("available")).toBool()) fail(QStringLiteral("save check: save not found"));
+    if (!launcher_.exportSave(id, QUrl::fromLocalFile(exported)) || get(exported) != QByteArray(8, 'A')) fail(QStringLiteral("save check: export"));
+    if (launcher_.importSave(id, QUrl::fromLocalFile(wrong)) || get(save) != QByteArray(8, 'A'))
+        fail(QStringLiteral("save check: a save of another size was imported"));
+    if (!launcher_.importSave(id, QUrl::fromLocalFile(incoming)) || get(save) != QByteArray(8, 'B')) fail(QStringLiteral("save check: import"));
+    const auto backups = folder.entryList({QStringLiteral("save.ram.*.bak")});
+    if (backups.size() != 1 || get(folder.filePath(backups.value(0))) != QByteArray(8, 'A')) fail(QStringLiteral("save check: no backup of the previous save"));
+    if (!get(save + QStringLiteral(".meta")).contains("mdn-save 1")) fail(QStringLiteral("save check: integrity record missing"));
+    QDir(folder).removeRecursively();
+    launcher_.setPadType(QStringLiteral("6"));
+    if (!launcher_.bindKey(QStringLiteral("Start"), Qt::Key_K) || launcher_.bindKey(QStringLiteral("Start"), Qt::Key_Escape))
+        fail(QStringLiteral("controls: binding"));
+    bool bound = false;
+    for (const auto& b : launcher_.keyBindings())
+        bound |= b.toMap().value(QStringLiteral("button")) == QStringLiteral("Start") && b.toMap().value(QStringLiteral("vk")).toInt() == 'K';
+    if (!bound || launcher_.padType() != QLatin1String("6")) fail(QStringLiteral("controls: settings"));
+    launcher_.resetKeys();
+    launcher_.setPadType(QStringLiteral("auto"));
+    for (const auto& b : launcher_.keyBindings())
+        if (b.toMap().value(QStringLiteral("button")) == QStringLiteral("Start") && b.toMap().value(QStringLiteral("vk")).toInt() != 0x0d)
+            fail(QStringLiteral("controls: reset"));
+    out() << "automation: saves and controls ok" << Qt::endl;
 }
 
 void Automation::wait_idle(const std::function<void()>& next, int timeout_ms) {

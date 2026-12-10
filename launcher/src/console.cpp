@@ -25,11 +25,6 @@ int count_role(const QVector<Entry>& entries, const QStringList& roles) {
     return count;
 }
 
-QString build_dir(const QJsonObject& settings, const QString& root) {
-    const QString value = settings.value(QStringLiteral("buildDir")).toString();
-    return value.isEmpty() ? QDir(root).filePath(QStringLiteral("build")) : value;
-}
-
 // The CLI reads the three 32X boot ROMs from one folder; returns it, or why not.
 QString folder_32x(const QVector<Entry>& entries, const QVariantMap& active, QString* error) {
     QString folder;
@@ -141,8 +136,16 @@ QStringList scan_suffixes() {
     return {QStringLiteral("md"), QStringLiteral("gen"), QStringLiteral("bin"), QStringLiteral("32x"), QStringLiteral("cue")};
 }
 QStringList default_folders() { return {QStringLiteral("content/roms"), QStringLiteral("content/discs"), QStringLiteral("content/bios")}; }
-// The compiler and Ninja come from the configured build directory's cache.
-QStringList build_tools() { return {QStringLiteral("cmake")}; }
+// A configured build directory's cache names its compiler and Ninja; the CLI configures
+// a new one (a release package's first preparation) with Ninja and Clang from PATH.
+QStringList build_tools(bool configured) {
+    if (configured) return {QStringLiteral("cmake")};
+#ifdef Q_OS_WIN
+    return {QStringLiteral("cmake"), QStringLiteral("ninja"), QStringLiteral("clang-cl")};
+#else
+    return {QStringLiteral("cmake"), QStringLiteral("ninja"), QStringLiteral("clang++")};
+#endif
+}
 QStringList file_filters() {
     return {QStringLiteral("Mega Drive, 32X and Mega-CD (*.md *.gen *.bin *.32x *.cue)"), QStringLiteral("All files (*)")};
 }
@@ -244,10 +247,9 @@ Command command(const Entry& entry, const QString& mode, const QVector<Entry>& e
                                                          : QStringLiteral("md-ntsc-u-no-tmss"));
     }
     if (mode == QLatin1String("play")) control_args(settings, &args);
-    const QString build = build_dir(settings, root);
-    if (!QFileInfo::exists(QDir(build).filePath(QStringLiteral("CMakeCache.txt"))))
-        return {{}, QStringLiteral("Configure the build directory first: see Build in the README")};
-    args << QStringLiteral("--build") << build;
+    // Without a choice the CLI uses (and configures on first use) its own build folder.
+    const QString build = settings.value(QStringLiteral("buildDir")).toString();
+    if (!build.isEmpty()) args << QStringLiteral("--build") << build;
     return {args, {}};
 }
 

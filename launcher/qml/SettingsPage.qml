@@ -301,11 +301,13 @@ Flickable {
                 anchors.fill: parent
                 spacing: 12
                 SectionTitle { text: qsTr("Storage"); iconName: "memory"; Layout.fillWidth: true }
-                InfoRow { Layout.fillWidth: true; labelWidth: 170; label: qsTr("Project checkout"); value: Launcher.root; mono: true; copyable: true }
+                InfoRow { Layout.fillWidth: true; labelWidth: 170; label: Launcher.packaged ? qsTr("Installed package") : qsTr("Project checkout"); value: Launcher.root; mono: true; copyable: true }
                 InfoRow { Layout.fillWidth: true; labelWidth: 170; label: qsTr("Library and settings"); value: Launcher.dataDir; mono: true; copyable: true }
+                InfoRow { Layout.fillWidth: true; labelWidth: 170; label: qsTr("Preparations and saves"); value: Launcher.cliDataDir; mono: true; copyable: true }
                 Text {
                     Layout.fillWidth: true
-                    text: qsTr("Prepared machines, saves and diagnostics are written by the CLI under the checkout's ignored .local folder.")
+                    text: Launcher.packaged ? qsTr("The package folder is only read. Library, settings, prepared machines, saves and the build cache live in the data folder above, so replacing the package with a newer version keeps them.")
+                                            : qsTr("Prepared machines, saves and diagnostics are written by the CLI under the checkout's ignored .local folder.")
                     color: Theme.textFaint
                     font.pixelSize: Theme.captionSize + 1
                     wrapMode: Text.WordWrap
@@ -313,7 +315,7 @@ Flickable {
                 RowLayout {
                     spacing: 10
                     AppButton { text: qsTr("Open data folder"); iconName: "folder"; compact: true; onClicked: Launcher.openFolder(Launcher.dataDir) }
-                    AppButton { text: qsTr("Open .local"); iconName: "folder"; compact: true; variant: "ghost"; onClicked: Launcher.openFolder(Launcher.root + "/.local") }
+                    AppButton { text: qsTr("Open preparations and saves"); iconName: "folder"; compact: true; variant: "ghost"; onClicked: Launcher.openFolder(Launcher.cliDataDir) }
                 }
             }
         }
