@@ -439,6 +439,10 @@ the version in the preparation key forces one rebuild of prepared machines. Capt
 variants in `discovery/` survive updates and stay inputs of capture-based preparation;
 cold preparation ignores them. Preparation still runs only from the launcher or CLI
 before a session, never from a running machine.
+Packaged preparation uses the portable Release configuration (no host-specific `-march`/
+`-mtune`, no PGO profile); the 32X dual SH-2 machine is therefore below original speed on
+the reference PC, while the tuned maintainer build reaches it (README, *Validated with this
+package*).
 
 The update check (`scripts/update.py`) only reads GitHub Releases and orders
 `alpha < beta < rc < stable`; it downloads nothing. A platform is published only when it

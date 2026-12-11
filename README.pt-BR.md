@@ -25,6 +25,166 @@ Um runtime compartilhado mantém memória, barramentos, temporização, DMA, int
 
 O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/fabegalo/x360-native), [ps2-native](https://github.com/fabegalo/ps2-native), [ps3-native](https://github.com/fabegalo/ps3-native) e [xone-native](https://github.com/fabegalo/xone-native), com hardware e implementação específicos do Mega Drive.
 
+## Download e instalação
+
+Os pacotes são publicados no [GitHub Releases](https://github.com/fabegalo/megadrive-native/releases).
+`v0.1.0-alpha.1` é uma **pré-versão alpha**: espere recursos ausentes e falhas.
+Não é preciso clonar o repositório, abrir uma IDE nem saber programar para instalar e usar.
+
+| Pacote | Situação na v0.1.0-alpha.1 |
+| --- | --- |
+| `megadrive-native-<versão>-windows-x64.zip` | Compilado e testado pelo CI. Launcher, preparação e sessões validados com software original a partir do pacote extraído no PC Windows x64 do mantenedor ([validado com este pacote](#validado-com-este-pacote)) |
+| `megadrive-native-<versão>-windows-arm64.zip` | Compilado e testado pelo CI (cartucho sintético próprio, sem janela) quando anexado. Nunca executado em hardware ARM64: não validado |
+| `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Compilados e testados pelo CI como candidatos, **não publicados**: esses sistemas ainda não têm adaptador interativo de janela/áudio/entrada, só sessões sem janela |
+
+Um pacote só é publicado quando a compilação nativa, todos os testes, a verificação do
+conteúdo do pacote e um teste de instalação limpa (preparar e executar duas vezes um cartucho
+SRAM sintético próprio) passam no CI. Cada arquivo tem um `.sha256`; `SHA256SUMS.txt` e
+`release-manifest.json` listam todos, com o commit, a revisão do ares e a situação de cada plataforma.
+
+1. Baixe o zip do Windows e confira-o no PowerShell:
+   `(Get-FileHash .\megadrive-native-0.1.0-alpha.1-windows-x64.zip -Algorithm SHA256).Hash`
+   deve ser igual ao valor do arquivo `.sha256`.
+2. Extraia-o para um caminho curto seu, por exemplo `C:\Games\megadrive-native`. A pasta do
+   pacote é apenas lida; uma versão mais nova pode substituí-la a qualquer momento.
+3. Execute `megadrive-native.exe`. Os binários não são assinados: o Windows SmartScreen pode
+   pedir confirmação (*Mais informações → Executar assim mesmo*).
+
+### Requisitos
+
+- Windows 10 ou 11, x64 (ARM64 não validado). Um dispositivo de saída de áudio para sessões interativas.
+- Para **preparar** jogos (uma vez por jogo, perfil de BIOS e versão): o gratuito
+  [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+  2022 ou mais novo com *Desenvolvimento para desktop com C++* e o componente *Ferramentas
+  do C++ Clang para Windows*. Os cabeçalhos e bibliotecas da Microsoft não podem ser
+  redistribuídos, por isso não estão no pacote. Um LLVM em `C:\Program Files\LLVM` também é
+  detectado, ainda com o Build Tools. Python 3.15, CMake 3.31 e Ninja vêm com o pacote.
+  **Configurações → Ferramentas de preparação** mostra o que foi encontrado e o que falta; o
+  launcher carrega sozinho o ambiente do Build Tools.
+- Disco: download de 47 MB, cerca de 120 MB extraído, mais a pasta de dados: cerca de 150 MB para
+  a pasta de build compartilhada e 30–80 MB por preparação (jogo, perfil de BIOS e versão).
+  A primeira preparação compila o hardware compartilhado uma vez e leva vários minutos.
+
+### Primeiros passos
+
+1. **BIOS** (só para Mega-CD e 32X; cartuchos de Mega Drive não precisam): adicione as imagens
+   originais do seu próprio hardware na página **BIOS**, ou coloque-as nas pastas sugeridas
+   (`content/bios/mega-cd/…`, `content/bios/32x/`) dentro da pasta de dados. Mega-CD: uma BIOS
+   Model 1 de 128 KiB sem modificações (USA 1.10, Japan 1.00p ou Europe 1.00 são as revisões
+   qualificadas); a região dela escolhe o perfil do console. 32X: a ROM de vetores 68000 de
+   256 bytes e as ROMs de boot SH-2 master (2 KiB) e slave (1 KiB), juntas em uma pasta. Nada é incluído.
+2. **Biblioteca**: *Adicionar arquivos*, *Adicionar pasta* ou arraste cartuchos `.md` / `.gen` /
+   `.bin` / `.32x` brutos ou discos `.cue` (com as faixas `BINARY`) que você possui. Os arquivos
+   são referenciados onde estão e apenas lidos; cada um é identificado pelo mesmo importador do CLI.
+3. **Preparar** traduz o jogo (ou BIOS + disco) offline e compila sua máquina nativa. A
+   preparação usa análise estática a frio mais os programas de RAM registrados por paradas anteriores.
+4. **Jogar** abre a janela da sessão. Teclas e o controle de três ou seis botões ficam em
+   **Configurações → Controles**; fechar a janela (X ou Alt+F4) encerra a sessão e grava o save.
+5. **Dados salvos** no painel do jogo mostra, exporta ou importa SRAM/EEPROM do cartucho ou a
+   backup RAM do Mega-CD. Uma importação precisa ter o mesmo tamanho; o save anterior fica como `.bak`.
+
+Seus dados nunca ficam na pasta do pacote. Eles ficam em `%LOCALAPPDATA%\megadrive-native`
+(Linux `~/.local/share/megadrive-native`, macOS `~/Library/Application Support/megadrive-native`;
+`MDN_DATA_DIR` substitui): `launcher/` (biblioteca, configurações, controles), `content/` (pastas
+sugeridas de ROMs, discos e BIOS), `state/` (saves e backup RAM), `aot/` (traduções preparadas e os
+diagnósticos de último quadro/áudio), `build/` (a máquina nativa compilada), `discovery/`
+(programas de RAM registrados em paradas de AOT) e `catalog/`.
+
+### Atualizações
+
+**Sobre → Verificar atualizações** consulta o GitHub Releases por uma versão mais nova no canal
+escolhido (*Estável*, *Beta* ou *Alpha*; *Automático* segue a versão instalada). Nada é baixado
+ou instalado automaticamente. Para atualizar, extraia o novo pacote em outra pasta (ou substitua
+a antiga) e inicie-o: biblioteca, configurações, controles, referências de BIOS, saves, backup RAM
+e programas de RAM registrados continuam na pasta de dados. As máquinas preparadas são
+recompiladas uma vez, porque a versão faz parte da chave de preparação.
+
+### Compatibilidade por sistema
+
+Só é afirmado o que foi medido. "Validado" significa executado com software original; o resto é
+experimental ou recusado com um motivo.
+
+| Sistema / perfil | Situação |
+| --- | --- |
+| Mega Drive / Genesis NTSC-U, NTSC-J, PAL (`md-*-no-tmss`) | Golden Axe (World) Rev A validado (NTSC-U). A primeira região do cabeçalho do cartucho escolhe o perfil; NTSC-J e PAL usam o mesmo hardware com seus clocks, sem jogo comercial validado |
+| Boot TMSS (`md-*-tmss`, a ROM TMSS de 2 KiB do seu console, só pelo CLI) | Exercitado apenas com uma ROM de boot sintética; a tela TMSS original não é qualificada |
+| Placas de cartucho | Placa padrão Sega com SRAM do cabeçalho, SRAM catalogada pelo provedor, EEPROM serial (X24C01, X24C02, M24C01–M24C65) e o mapeador Realtec: implementados e testados só com programas sintéticos próprios; não havia cartucho comercial com save/mapeador disponível |
+| Mega-CD / Sega CD Model 1 (`mega-cd-ntsc-u`, `-ntsc-j`, `-pal`) | USA 1.10: telas da BIOS, CD Player, backup RAM, CD-DA e a primeira fase de Sonic CD USA validados. Japan 1.00p e Europe 1.00: menus da BIOS e backup RAM apenas sem janela |
+| Mega-CD Model 2 (`mega-cd2-*`) | **Experimental**: imagens originais `CD2 BOOT ROM` iniciam até a tela de título; só os menus da USA 2.00w foram alcançados, sem janela. Não é apresentado como funcional |
+| Cartuchos 32X (`32x-ntsc-u`) | Primeira luta de Mortal Kombat II (Japan, USA) validada, **abaixo da velocidade original** a partir do pacote (veja abaixo). Outros cartuchos 32X não qualificados; sem perfil 32X japonês/PAL |
+| Controles | Controles de três e seis botões na **porta 1**, teclado (configurável) e controle XInput 1 (layout fixo). Controles físicos não são certificados |
+
+Recusados com explicação (não implementados): SVP / Virtua Racing, **Mega-CD + 32X** juntos,
+CDX/Multi-Mega, Wondermega/X'Eye, LaserActive e imagens de BIOS modificadas ou com bytes
+invertidos, J-Cart, Game Genie, hardware de proteção contra cópia, dumps que exigem fiação de ROM
+específica da placa, formatos SMD e compactados, modo Master System, Pico, Mega-Tech/Mega Play.
+Não conectados: porta de controle 2, multitaps Team Player/4 Way Play, mouse, pistolas de luz
+(Menacer, Justifier), o cartucho de backup RAM do Mega-CD e CD+G.
+
+### Validado com este pacote
+
+Medido em 2026-12-10 com o zip `windows-x64` extraído fora da árvore do código, pasta de dados
+vazia, Python/CMake/Ninja incluídos e os originais do próprio mantenedor, num PC Ryzen 7 5700X3D
+(Windows 11, Clang 22 do Build Tools). "Sem janela" é a regressão automatizada; "em janela" abriu a
+janela da sessão por 1.800 quadros. Som audível e controles físicos **não** foram verificados aqui.
+
+| Original | Perfil | Resultado da instalação limpa |
+| --- | --- | --- |
+| Cartucho sintético próprio com SRAM (fixture do CI) | `md-ntsc-u-no-tmss` | Preparado; duas sessões gravaram e recarregaram a SRAM com seu registro de integridade; *Preparar* sem mudanças reutilizou a máquina sem recompilar; ROM em branco, cabeçalho 32X em perfil Mega Drive e perfil Mega-CD sem BIOS recusados; automação do launcher (importação, backup de save, controles) aprovada |
+| Golden Axe (World) Rev A | `md-ntsc-u-no-tmss` | Preparação a frio 240 s (inclui a primeira compilação do hardware compartilhado); preparação sem mudanças reutilizada (28 s, sem recompilar); regressão de 600 quadros com quadro e áudio esperados, ROM alterada recusada, original intacto; em janela 1.800 quadros em 30,04 s (**59,94 fps**), saída limpa |
+| Sega CD (U) Model 1 1.10 | `mega-cd-ntsc-u` | Preparação a frio 43 s; regressão da BIOS (boot, menus, CD Player com o disco Sonic CD, formatação e recarga da backup RAM em outro processo) aprovada sem janela a 66–90 fps |
+| Mega CD (J) Model 1 1.00p | `mega-cd-ntsc-j` | Preparação a frio 46 s; regressão da BIOS aprovada sem janela a 74–91 fps |
+| Mega CD (E) Model 1 1.00 | `mega-cd-pal` | Preparação a frio 38 s; regressão da BIOS aprovada sem janela a 66–67 fps (PAL roda a 50) |
+| Sonic CD (USA) na USA 1.10 | `mega-cd-ntsc-u` | **Só a preparação a frio para** com AOT_MISS no quadro 585 (programa carregado do disco em 0xFF0000). Depois de formatar a backup RAM pelo menu da BIOS, 7 rodadas de jogar e preparar pelas rotas de título, ocioso e primeira fase registraram 13 programas de RAM; a regressão então passou: CD-DA no título, quadros da primeira fase idênticos à referência, entrada alterou vídeo e áudio. Com a backup RAM não formatada o jogo segue outra rota (mais 9 rodadas observadas) |
+| Mortal Kombat II (Japan, USA) | `32x-ntsc-u` | Preparação a frio 108 s; regressão de 3.000 quadros parada e com movimento/ataque aprovada com os hashes de referência, sem parada AOT; **35–55 fps sem janela e 35 fps em janela: abaixo dos 60 fps originais** com a preparação portátil do pacote |
+
+### Limitações conhecidas
+
+- Sessões interativas existem só no Windows; pacotes Linux e macOS não são publicados.
+- Preparar um jogo exige o Microsoft C++ Build Tools com Clang (não redistribuível).
+- A preparação estática a frio não é completa para todo programa. Código carregado do disco ou
+  calculado por dispositivos (overlays da jogabilidade de Sonic CD, por exemplo) ainda para com
+  **AOT_MISS** (código 3) em vez de ser interpretado; a parada registra esse programa de RAM em
+  `discovery/` e *Preparar* de novo o inclui. Cada rodada recompila a máquina nativa. Nada é
+  compilado enquanto um jogo roda.
+- O 32X roda abaixo da velocidade original com a preparação portátil do pacote (Mortal Kombat II:
+  35–55 fps num Ryzen 7 5700X3D). O resultado de quase 60 fps descrito em *Compilação a partir do
+  código* usou x86-64-v3, ajuste znver3 e um perfil PGO treinado localmente, que o pacote não usa.
+- Sonic CD: formate a backup RAM do Mega-CD uma vez no menu da BIOS (inicie a BIOS sem disco) antes
+  de jogar; espere várias rodadas *AOT_MISS → Preparar* numa instalação nova.
+- Só a porta de controle 1. O controle XInput 1 tem layout fixo; controles físicos não são certificados.
+- Nenhum jogo é certificado completo, e não se afirma fidelidade de pixel/áudio/tempo ao console físico.
+- Binários não assinados; sem instalador e sem autoatualização.
+
+### Solução de problemas
+
+| Sintoma | O que fazer |
+| --- | --- |
+| *Faltam ferramentas de compilação C++* / *Missing preparation tools: clang-cl* | Instale o Build Tools com os componentes acima e use *Configurações → Ferramentas de preparação → Verificar de novo* |
+| O primeiro *Preparar* leva muitos minutos | Esperado: o hardware compartilhado e o jogo traduzido são compilados; preparações inalteradas são reaproveitadas |
+| *Adicione uma BIOS do Mega-CD na página BIOS primeiro* / *requires a Model 1 BIOS with header region* | Adicione uma BIOS Model 1 original da região do disco (EUA, Japão ou Europa) e selecione-a na página BIOS |
+| *32X needs exactly one … boot ROM* | Mantenha exatamente as três ROMs de boot originais do 32X juntas em uma pasta |
+| *Este perfil de hardware ainda não é implementado pela máquina nativa* ou recusa de placa | O cartucho exige hardware listado acima como não implementado; ele ainda não pode rodar |
+| *AOT_MISS* ou código de saída 3 | A sessão chegou a código não preparado. *Prepare* de novo e jogue. Informe o jogo e o log |
+| Um save é recusado (*integrity*, *belongs to other content*) | O save não confere com seu registro. Restaure uma cópia `.bak` com *Dados salvos → Importar*, ou informe o problema |
+| *No working waveOut audio device* | Conecte ou ative uma saída de áudio e inicie de novo |
+| Erros de compilação com caminhos longos | Extraia o pacote para um caminho curto como `C:\Games\megadrive-native` |
+| O antivírus remove `mdn-machine.exe` | É a máquina compilada no seu computador em `build\`; libere a pasta de dados |
+
+O log de tarefas do launcher mostra a saída do CLI; o último quadro (`last-frame.ppm`), os
+primeiros dez segundos de áudio (`last-audio.wav`) e os contadores (`session-result.json`) ficam na
+pasta do jogo preparado em `aot\`. Eles derivam dos seus jogos: não os publique.
+
+### Licenças e atribuições
+
+Código próprio e o launcher: BSD-3-Clause ([LICENSE](LICENSE)). O pacote também contém ares (ISC,
+com seus avisos), Qt 6.8 (LGPL-3.0, com ligação dinâmica e substituível; as fontes exatas estão em
+`licenses/Qt/SOURCES.txt`), Python (PSF), CMake (BSD-3-Clause e suas bibliotecas), Ninja
+(Apache-2.0) e o runtime C++ da Microsoft (termos de redistribuição do Visual Studio). Veja
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) e a pasta `licenses/` do pacote. Nenhuma ROM, BIOS,
+firmware, save, RAM capturada ou tradução de software proprietário é distribuída. Sega, Mega Drive,
+Genesis, Mega-CD, Sega CD e 32X são marcas da Sega; este projeto não é afiliado à Sega.
+
 ## Estado atual
 
 | Área | Implementação e evidência | Ainda não validado |
@@ -137,7 +297,7 @@ Jogo original executado no PC
 
 Para os 68000, o Z80 e os dois SH-2, **não há fallback interpretado ou JIT**: endereços ou variantes não preparados causam uma parada explícita. Quando o runtime identifica código novo em RAM, ele pode registrar uma imagem local para **preparação offline posterior**; isso não garante que qualquer jogo será compatível.
 
-## Compilação e uso
+## Compilação a partir do código
 
 **Ambiente inicial:** Windows x64. Requisitos: Git, CMake 3.24+, Ninja, Clang/clang-cl C++20, Python 3.10+, Windows SDK e bibliotecas MSVC. O Visual Studio 2022 Build Tools com "Desenvolvimento para desktop com C++" e "Ferramentas do C++ Clang para Windows" fornece tudo, exceto Python e Git. Inicie um terminal C++ x64 com essas ferramentas configuradas.
 
@@ -174,10 +334,12 @@ outra região é recusado antes de iniciar.
   como tal. Jogar exige Windows x64.
 - **Dados salvos**, nos detalhes do jogo, mostra a SRAM/EEPROM do cartucho ou a RAM de backup
   do Mega-CD gravada pela máquina, e exporta ou importa esses dados. A importação exige o
-  mesmo tamanho, regrava o registro de integridade e é recusada durante uma sessão.
+  mesmo tamanho, regrava o registro de integridade, guarda o save anterior num `.bak` com data
+  e hora e é recusada durante uma sessão.
 - **Configurações → Controles** escolhe controle de três ou seis botões (ou automático) e a
   tecla de cada botão original, repassados à sessão como `--pad`/`--keymap`.
-- A biblioteca e as configurações ficam em `.local/launcher/`. Remover uma entrada nunca apaga arquivos.
+- A biblioteca e as configurações ficam em `.local/launcher/` num checkout, ou em `launcher/` da
+  pasta de dados quando executado de um pacote. Remover uma entrada nunca apaga arquivos.
 
 Com Qt 6.4+ em `CMAKE_PREFIX_PATH`, o build do projeto o inclui (`MDN_LAUNCHER=AUTO`, o padrão,
 o ignora sem Qt; `ON` exige Qt e `OFF` o omite). Também é possível compilá-lo sozinho; no Windows,

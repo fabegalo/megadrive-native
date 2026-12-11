@@ -26,6 +26,166 @@ one shared hardware state. The management CLI imports and prepares content; it
 does not imitate a console dashboard. No proprietary game, BIOS, firmware,
 generated translation or captured RAM is distributed.
 
+## Download and install
+
+Packages are published on [GitHub Releases](https://github.com/fabegalo/megadrive-native/releases).
+`v0.1.0-alpha.1` is an **alpha pre-release**: expect missing features and failures.
+No clone, IDE or programming knowledge is needed to install and use it.
+
+| Package | Status in v0.1.0-alpha.1 |
+| --- | --- |
+| `megadrive-native-<version>-windows-x64.zip` | Built and tested by CI. Launcher, preparation and sessions validated with original software from the extracted package on the maintainer's Windows x64 PC ([validated with this package](#validated-with-this-package)) |
+| `megadrive-native-<version>-windows-arm64.zip` | Built and tested by CI (owned synthetic cartridge, headless) when attached. Never run on ARM64 hardware: unvalidated |
+| `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Built and tested by CI as candidates, **not published**: these systems have no interactive window/audio/input adapter yet, only headless sessions |
+
+A package is published only when its native build, every test, the package content
+verification and a clean-install smoke (prepare and run an owned synthetic SRAM cartridge
+twice) pass in CI. Each archive has a `.sha256` file; `SHA256SUMS.txt` and
+`release-manifest.json` list them with the commit, the ares revision and each platform's status.
+
+1. Download the Windows zip and check it, in PowerShell:
+   `(Get-FileHash .\megadrive-native-0.1.0-alpha.1-windows-x64.zip -Algorithm SHA256).Hash`
+   must equal the value in the `.sha256` file.
+2. Extract it to a short path you own, for example `C:\Games\megadrive-native`. The package
+   folder is only read; a newer version can replace it at any time.
+3. Run `megadrive-native.exe`. The binaries are not code-signed: Windows SmartScreen may ask
+   you to confirm (*More info → Run anyway*).
+
+### Requirements
+
+- Windows 10 or 11, x64 (ARM64 unvalidated). An audio output device for interactive sessions.
+- To **prepare** games (once per game, BIOS profile and version): the free
+  [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+  2022 or newer with *Desktop development with C++* and its *C++ Clang tools for Windows*
+  component. Microsoft's headers and libraries cannot be redistributed, so they are not in the
+  package. An LLVM in `C:\Program Files\LLVM` is also detected, still with the Build Tools.
+  Python 3.15, CMake 3.31 and Ninja come with the package. **Settings → Preparation tools**
+  shows what is found and what is missing; the launcher loads the Build Tools' environment itself.
+- Disk: a 47 MB download, about 120 MB extracted, plus the data folder: about 150 MB for the
+  shared build folder and 30–80 MB per preparation (game, BIOS profile and version).
+  The first preparation compiles the shared hardware once and takes several minutes.
+
+### First steps
+
+1. **BIOS** (only for Mega-CD and 32X; Mega Drive cartridges need none): add the original
+   images from your own hardware on the **BIOS** page, or put them in the suggested folders
+   (`content/bios/mega-cd/…`, `content/bios/32x/`) inside the data folder. Mega-CD: an
+   unmodified 128 KiB Model 1 BIOS (USA 1.10, Japan 1.00p or Europe 1.00 are the qualified
+   revisions); its region selects the console profile. 32X: the 256-byte 68000 vector ROM and
+   the 2 KiB master and 1 KiB slave SH-2 boot ROMs, together in one folder. Nothing is bundled.
+2. **Library**: *Add files*, *Add folder* or drag and drop raw `.md` / `.gen` / `.bin` / `.32x`
+   cartridges or `.cue` discs (with their `BINARY` tracks) you own. Files are referenced in place
+   and only read; each is identified by the same importer the CLI uses.
+3. **Prepare** translates the game (or BIOS + disc) offline and compiles its native machine.
+   *Prepare* uses cold static analysis plus any RAM programs recorded by earlier stops.
+4. **Play** opens the session window. Keys and the three- or six-button pad are set in
+   **Settings → Controls**; closing the window (X or Alt+F4) ends the session and writes the save.
+5. **Save data** in the game panel shows, exports or imports cartridge SRAM/EEPROM or Mega-CD
+   backup RAM. An import must have the same size; the previous save is kept as a `.bak` file.
+
+Your data never lives in the package folder. It is in `%LOCALAPPDATA%\megadrive-native`
+(Linux `~/.local/share/megadrive-native`, macOS `~/Library/Application Support/megadrive-native`;
+`MDN_DATA_DIR` overrides it): `launcher/` (library, settings, controls), `content/` (suggested
+ROM, disc and BIOS folders), `state/` (saves and backup RAM), `aot/` (prepared translations and
+the last frame/audio diagnostics), `build/` (the compiled native machine), `discovery/`
+(RAM programs recorded at AOT stops) and `catalog/`.
+
+### Updates
+
+**About → Check for updates** asks GitHub Releases for a newer version in the chosen channel
+(*Stable*, *Beta* or *Alpha*; *Automatic* follows the installed version). Nothing is downloaded
+or installed automatically. To update, extract the new package to a new folder (or replace the
+old one) and start it: library, settings, controls, BIOS references, saves, backup RAM and
+recorded RAM programs stay in the data folder. Prepared machines are rebuilt once, because the
+version is part of their preparation key.
+
+### Compatibility by system
+
+Only what was measured is claimed. "Validated" means run with original software; everything
+else is experimental or refused with a reason.
+
+| System / profile | Status |
+| --- | --- |
+| Mega Drive / Genesis NTSC-U, NTSC-J, PAL (`md-*-no-tmss`) | Golden Axe (World) Rev A validated (NTSC-U). The cartridge's first header region selects the profile; NTSC-J and PAL use the same hardware with their clocks, without a validated commercial game |
+| TMSS boot (`md-*-tmss`, your console's 2 KiB TMSS ROM, CLI only) | Exercised only with a synthetic boot ROM; the original TMSS screen is not qualified |
+| Cartridge boards | Sega standard board with header SRAM, provider-catalogued SRAM, serial EEPROM (X24C01, X24C02, M24C01–M24C65) and the Realtec mapper: implemented and tested with owned synthetic programs only; no commercial save/mapper cartridge was available |
+| Mega-CD / Sega CD Model 1 (`mega-cd-ntsc-u`, `-ntsc-j`, `-pal`) | USA 1.10: BIOS screens, CD Player, backup RAM, CD-DA and Sonic CD USA's first stage validated. Japan 1.00p and Europe 1.00: BIOS menus and backup RAM headless only |
+| Mega-CD Model 2 (`mega-cd2-*`) | **Experimental**: original `CD2 BOOT ROM` images boot to their title screens; only USA 2.00w menus were reached headless. Not presented as working |
+| 32X cartridges (`32x-ntsc-u`) | Mortal Kombat II (Japan, USA) first fight validated, **below original speed** from the package (see below). Other 32X cartridges unqualified; no Japanese/PAL 32X profile |
+| Controllers | Three- and six-button pads on **port 1**, keyboard (configurable) and XInput controller 1 (fixed layout). Physical pads are not certified |
+
+Refused with an explanation (not implemented): SVP / Virtua Racing, **Mega-CD + 32X** together,
+CDX/Multi-Mega, Wondermega/X'Eye, LaserActive and modified or byte-swapped BIOS images, J-Cart,
+Game Genie, copy-protection hardware, dumps that need board-specific ROM wiring, SMD and archive
+formats, Master System mode, Pico, Mega-Tech/Mega Play. Not connected: controller port 2,
+Team Player/4 Way Play multitaps, mouse, light guns (Menacer, Justifier), the Mega-CD backup RAM
+cartridge and CD+G.
+
+### Validated with this package
+
+Measured on 2026-12-10 with the extracted `windows-x64` zip outside the source tree, an empty
+data folder, the bundled Python/CMake/Ninja and the maintainer's own originals, on a Ryzen 7
+5700X3D PC (Windows 11, Clang 22 from the Build Tools). "Headless" is the automated regression
+without a window; "windowed" opened the session window for 1,800 frames. Audible sound and
+physical controllers were **not** checked in this run.
+
+| Original | Profile | Result from the clean install |
+| --- | --- | --- |
+| Owned synthetic SRAM cartridge (CI fixture) | `md-ntsc-u-no-tmss` | Prepared, two sessions kept and reloaded the SRAM with its integrity record; an unchanged *Prepare* reused the machine without recompiling; blank ROM, 32X header on a Mega Drive profile and a Mega-CD profile without BIOS refused; launcher import/save backup/controls automation passed |
+| Golden Axe (World) Rev A | `md-ntsc-u-no-tmss` | Cold preparation 240 s (includes the first compile of the shared hardware); unchanged preparation reused (28 s, no recompilation); 600-frame regression with expected frame and audio, changed ROM refused, original unchanged; windowed 1,800 frames in 30.04 s (**59.94 fps**), clean exit |
+| Sega CD (U) Model 1 1.10 | `mega-cd-ntsc-u` | Cold preparation 43 s; BIOS regression (boot, menus, CD Player with the Sonic CD disc, backup RAM format and reload in a new process) passed headless at 66–90 fps |
+| Mega CD (J) Model 1 1.00p | `mega-cd-ntsc-j` | Cold preparation 46 s; BIOS regression passed headless at 74–91 fps |
+| Mega CD (E) Model 1 1.00 | `mega-cd-pal` | Cold preparation 38 s; BIOS regression passed headless at 66–67 fps (PAL runs at 50) |
+| Sonic CD (USA) on USA 1.10 | `mega-cd-ntsc-u` | **Cold preparation alone stops** with AOT_MISS at frame 585 (disc-loaded program at 0xFF0000). After formatting the backup RAM through the BIOS menu, 7 play-then-prepare rounds over the title, idle and first-stage routes recorded 13 RAM programs; the regression then passed: title CD-DA, first-stage frames identical to the reference, input changed video and audio. With unformatted backup RAM the game takes another route (9 more rounds observed) |
+| Mortal Kombat II (Japan, USA) | `32x-ntsc-u` | Cold preparation 108 s; 3,000-frame idle and move/attack regression passed with the reference hashes, no AOT stop; **35–55 fps headless and 35 fps windowed: below the original 60 fps** with the package's portable preparation |
+
+### Known limitations
+
+- Interactive sessions exist only on Windows; Linux and macOS packages are not published.
+- Preparing a game needs the Microsoft C++ Build Tools with Clang (not redistributable).
+- Cold static preparation is not complete for every program. Disc-loaded and device-computed
+  code (Sonic CD gameplay overlays, for example) still stops with **AOT_MISS** (exit 3) instead
+  of being interpreted; the stop records that RAM program in `discovery/` and *Prepare* again
+  includes it. Each such round recompiles the native machine. Nothing is compiled while a game runs.
+- 32X runs below original speed with the package's portable preparation (Mortal Kombat II:
+  35–55 fps on a Ryzen 7 5700X3D). The near-60-fps result described under *Build from source*
+  used x86-64-v3, znver3 tuning and a locally trained PGO profile, which the package does not use.
+- Sonic CD: format the Mega-CD backup RAM once in the BIOS menu (start the BIOS without a disc)
+  before playing; expect several *AOT_MISS → Prepare* rounds on a new install.
+- Only controller port 1. XInput controller 1 has a fixed layout; physical controllers are not certified.
+- No game is certified complete, and physical-console pixel/audio/timing fidelity is not claimed.
+- Unsigned binaries; no installer and no automatic self-update.
+
+### Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| *C++ build tools are missing* / *Missing preparation tools: clang-cl* | Install the Build Tools with the components above, then *Settings → Preparation tools → Check again* |
+| The first *Prepare* takes many minutes | Expected: the shared hardware and the translated game are compiled; unchanged preparations are reused |
+| *Add a Mega-CD BIOS on the BIOS page first* / *requires a Model 1 BIOS with header region* | Add an original Model 1 BIOS of the disc's region (USA, Japan or Europe) and select it on the BIOS page |
+| *32X needs exactly one … boot ROM* | Keep exactly the three original 32X boot ROMs together in one folder |
+| *This hardware profile is not implemented* or a board refusal | The cartridge needs hardware listed above as not implemented; it cannot run yet |
+| *AOT_MISS* or exit code 3 | The session reached code that was not prepared. *Prepare* again, then play. Please report the game and the log |
+| A save is refused (*integrity*, *belongs to other content*) | The save does not match its record. Restore a `.bak` copy with *Save data → Import*, or report it |
+| *No working waveOut audio device* | Connect or enable an audio output and start again |
+| Build errors mentioning long paths | Extract the package to a short path such as `C:\Games\megadrive-native` |
+| Antivirus removes `mdn-machine.exe` | It is the machine compiled on your computer under `build\`; allow the data folder |
+
+The launcher's job log shows the CLI output; the last frame (`last-frame.ppm`), the first ten
+seconds of audio (`last-audio.wav`) and counters (`session-result.json`) are in the prepared
+game's folder under `aot\`. They are derived from your games: do not publish them.
+
+### Licenses and attributions
+
+Own code and the launcher: BSD-3-Clause ([LICENSE](LICENSE)). The package also contains ares
+(ISC, with its bundled notices), Qt 6.8 (LGPL-3.0, linked dynamically and replaceable; the exact
+sources are listed in `licenses/Qt/SOURCES.txt`), Python (PSF), CMake (BSD-3-Clause and its bundled
+libraries), Ninja (Apache-2.0) and the Microsoft C++ runtime (Visual Studio redistribution terms).
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the package's `licenses/` folder.
+No ROM, BIOS, firmware, save, captured RAM or translation of proprietary software is distributed.
+Sega, Mega Drive, Genesis, Mega-CD, Sega CD and 32X are trademarks of Sega; this project is not
+affiliated with Sega.
+
 ## Current scope
 
 The exposed profiles are base NTSC-U/NTSC-J/PAL cartridges, experimental NTSC-U/NTSC-J/PAL Mega-CD
@@ -136,7 +296,7 @@ The subsequent interactive session completed 7,399 frames in 124.7 seconds with
 no AOT miss, and normal window-close shutdown. The maintainer confirmed it ran
 without further problems.
 
-## Build and use
+## Build from source
 
 The experimental `32x-ntsc-u` profile booted the user's original Mortal Kombat II
 Japan/USA cartridge through all three original 32X boot ROMs into its first fight,
@@ -203,10 +363,12 @@ Portuguese. It links no hardware or AOT code and does not imitate a console menu
   An unprepared-code stop or an unsupported board is reported as such. Play needs Windows x64.
 - **Save data** in a game's details shows the cartridge SRAM/EEPROM or Mega-CD backup RAM
   the machine wrote, and exports or imports it. Imports must match the memory's size,
-  rewrite the integrity record and are refused while a session runs.
+  rewrite the integrity record, keep the previous save as a timestamped `.bak` and are
+  refused while a session runs.
 - **Settings → Controls** chooses the three- or six-button pad (or automatic) and the
   keyboard key for each original button; they are passed to the session as `--pad`/`--keymap`.
-- The library and settings live in `.local/launcher/`. Removing an entry never deletes files.
+- The library and settings live in `.local/launcher/` in a checkout, or in the data folder's
+  `launcher/` when run from a package. Removing an entry never deletes files.
 
 With Qt 6.4+ on `CMAKE_PREFIX_PATH`, the project build includes it (`MDN_LAUNCHER=AUTO`,
 the default, skips it without Qt; `ON` requires Qt, `OFF` omits it). It can also be
