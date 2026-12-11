@@ -39,12 +39,11 @@ Não é preciso clonar o repositório, abrir uma IDE nem saber programar para in
 
 Um pacote só é publicado quando a compilação nativa, todos os testes, a verificação do
 conteúdo do pacote e um teste de instalação limpa (preparar e executar duas vezes um cartucho
-SRAM sintético próprio) passam no CI. Cada arquivo tem um `.sha256`; `SHA256SUMS.txt` e
-`release-manifest.json` listam todos, com o commit, a revisão do ares e a situação de cada plataforma.
+SRAM sintético próprio) passam no CI. `SHA256SUMS.txt` e `release-manifest.json` listam cada arquivo, com o commit, a revisão do ares e a situação de cada plataforma.
 
 1. Baixe o zip do Windows e confira-o no PowerShell:
    `(Get-FileHash .\megadrive-native-0.1.0-alpha.1-windows-x64.zip -Algorithm SHA256).Hash`
-   deve ser igual ao valor do arquivo `.sha256`.
+   deve ser igual à sua linha em `SHA256SUMS.txt`.
 2. Extraia-o para um caminho curto seu, por exemplo `C:\Games\megadrive-native`. A pasta do
    pacote é apenas lida; uma versão mais nova pode substituí-la a qualquer momento.
 3. Execute `megadrive-native.exe`. Os binários não são assinados: o Windows SmartScreen pode

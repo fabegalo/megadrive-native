@@ -40,12 +40,11 @@ No clone, IDE or programming knowledge is needed to install and use it.
 
 A package is published only when its native build, every test, the package content
 verification and a clean-install smoke (prepare and run an owned synthetic SRAM cartridge
-twice) pass in CI. Each archive has a `.sha256` file; `SHA256SUMS.txt` and
-`release-manifest.json` list them with the commit, the ares revision and each platform's status.
+twice) pass in CI. `SHA256SUMS.txt` and `release-manifest.json` list every archive with the commit, the ares revision and each platform's status.
 
 1. Download the Windows zip and check it, in PowerShell:
    `(Get-FileHash .\megadrive-native-0.1.0-alpha.1-windows-x64.zip -Algorithm SHA256).Hash`
-   must equal the value in the `.sha256` file.
+   must equal its line in `SHA256SUMS.txt`.
 2. Extract it to a short path you own, for example `C:\Games\megadrive-native`. The package
    folder is only read; a newer version can replace it at any time.
 3. Run `megadrive-native.exe`. The binaries are not code-signed: Windows SmartScreen may ask
