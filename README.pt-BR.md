@@ -28,22 +28,23 @@ O projeto segue as sete fronteiras lógicas de [x360-native](https://github.com/
 ## Download e instalação
 
 Os pacotes são publicados no [GitHub Releases](https://github.com/fabegalo/megadrive-native/releases).
-`v0.1.0-alpha.1` é uma **pré-versão alpha**: espere recursos ausentes e falhas.
+`v0.1.0-alpha.2` é uma **pré-versão alpha**: espere recursos ausentes e falhas.
 Não é preciso clonar o repositório, abrir uma IDE nem saber programar para instalar e usar.
 
-| Pacote | Situação na v0.1.0-alpha.1 |
+| Pacote | Situação na v0.1.0-alpha.2 |
 | --- | --- |
 | `megadrive-native-<versão>-windows-x64.zip` | Compilado e testado pelo CI. Launcher, preparação e sessões validados com software original a partir do pacote extraído no PC Windows x64 do mantenedor ([validado com este pacote](#validado-com-este-pacote)) |
-| `megadrive-native-<versão>-windows-arm64.zip` | Compilado e testado pelo CI (cartucho sintético próprio, sem janela) quando anexado. Nunca executado em hardware ARM64: não validado |
+| `megadrive-native-<versão>-windows-arm64.zip` | Compilado e testado pelo CI (cartucho sintético próprio, sem janela). Nunca executado em hardware ARM64: não validado |
 | `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Compilados e testados pelo CI como candidatos, **não publicados**: esses sistemas ainda não têm adaptador interativo de janela/áudio/entrada, só sessões sem janela |
 
-Um pacote só é publicado quando a compilação nativa, todos os testes, a verificação do
-conteúdo do pacote e um teste de instalação limpa (preparar e executar duas vezes um cartucho
-SRAM sintético próprio) passam no CI. `SHA256SUMS.txt` e `release-manifest.json` listam cada arquivo, com o commit, a revisão do ares e a situação de cada plataforma.
+Uma versão só é publicada quando a compilação nativa, os testes, a verificação do conteúdo do
+pacote e o teste de instalação limpa (preparar e executar duas vezes um cartucho SRAM sintético
+próprio) passam no CI em todos os alvos. A página da versão lista só os dois arquivos do Windows;
+o GitHub mostra o SHA-256 de cada um.
 
 1. Baixe o zip do Windows e confira-o no PowerShell:
-   `(Get-FileHash .\megadrive-native-0.1.0-alpha.1-windows-x64.zip -Algorithm SHA256).Hash`
-   deve ser igual à sua linha em `SHA256SUMS.txt`.
+   `(Get-FileHash .\megadrive-native-0.1.0-alpha.2-windows-x64.zip -Algorithm SHA256).Hash`
+   deve ser igual ao valor `sha256:` mostrado ao lado do arquivo na página da versão.
 2. Extraia-o para um caminho curto seu, por exemplo `C:\Games\megadrive-native`. A pasta do
    pacote é apenas lida; uma versão mais nova pode substituí-la a qualquer momento.
 3. Execute `megadrive-native.exe`. Os binários não são assinados: o Windows SmartScreen pode
@@ -122,7 +123,7 @@ Não conectados: porta de controle 2, multitaps Team Player/4 Way Play, mouse, p
 
 ### Validado com este pacote
 
-Medido em 2026-12-10 com o zip `windows-x64` extraído fora da árvore do código, pasta de dados
+Medido em 2026-12-10 com um zip `windows-x64` deste código compilado localmente, extraído fora da árvore do código, pasta de dados
 vazia, Python/CMake/Ninja incluídos e os originais do próprio mantenedor, num PC Ryzen 7 5700X3D
 (Windows 11, Clang 22 do Build Tools). "Sem janela" é a regressão automatizada; "em janela" abriu a
 janela da sessão por 1.800 quadros. Som audível e controles físicos **não** foram verificados aqui.
