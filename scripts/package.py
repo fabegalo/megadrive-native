@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -247,17 +248,25 @@ def archive(output, destination):
             with tarfile.open(pending, 'w:gz') as files:
                 files.add(output, arcname=top)
         else:
+            # ZIP times have no time zone: a build-time stamp extracts in the future west of the
+            # build host and Ninja then reconfigures forever. One day before the source commit is
+            # in the past everywhere and keeps the archive reproducible.
+            stamp = time.gmtime(int(git('log', '-1', '--format=%ct').strip()) - 86400)[:6]
             with zipfile.ZipFile(pending, 'x', zipfile.ZIP_DEFLATED, compresslevel=6) as files:
                 for path in sorted(output.rglob('*')):
                     if path.is_symlink():
-                        item = zipfile.ZipInfo(top + '/' + path.relative_to(output).as_posix())
+                        item = zipfile.ZipInfo(top + '/' + path.relative_to(output).as_posix(), stamp)
                         item.create_system = 3
                         item.external_attr = (0o120777) << 16
                         files.writestr(item, os.readlink(path))
                     elif path.is_file():
-                        files.write(path, top + '/' + path.relative_to(output).as_posix())
+                        item = zipfile.ZipInfo.from_file(path, top + '/' + path.relative_to(output).as_posix())
+                        item.date_time = stamp
+                        item.compress_type = zipfile.ZIP_DEFLATED
+                        with path.open('rb') as source, files.open(item, 'w') as target:
+                            shutil.copyfileobj(source, target, 1 << 20)
             with zipfile.ZipFile(pending) as files:
-                if files.testzip() is not None:
+                if files.testzip() is not None or any(i.date_time != stamp for i in files.infolist()):
                     raise ValueError('ZIP verification failed')
         pending.replace(destination)
         checksum.write_text(sha(destination) + '  ' + destination.name + '\n', encoding='ascii', newline='\n')

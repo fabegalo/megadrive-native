@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -110,9 +112,23 @@ def adaptation_is_stable():
         assert not changed, 'adapt.py rewrote unchanged files: ' + ', '.join(changed)
 
 
+def archive_times():
+    # ZIP times are zone-less: they must be in the past for a user 14 hours west of the builder.
+    import package
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / 'out/sub').mkdir(parents=True)
+        (root / 'out/sub/file.txt').write_text('x')
+        package.archive(root / 'out', root / 'p-windows-x64.zip')
+        with zipfile.ZipFile(root / 'p-windows-x64.zip') as files:
+            latest = max(time.mktime((*info.date_time, 0, 0, -1)) for info in files.infolist())
+        assert latest < time.time() - 14 * 3600, 'archive entries would extract in the future'
+
+
 if __name__ == '__main__':
     versions()
     ares_pin()
     package_verifier()
     adaptation_is_stable()
-    print('PASS: single version, channels, exported ares pin, package verification and stable adaptation')
+    archive_times()
+    print('PASS: single version, channels, exported ares pin, package verification, stable adaptation and archive times')
