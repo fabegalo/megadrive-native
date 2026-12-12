@@ -183,7 +183,8 @@ def compiler_identity(build):
     import re
     value=re.search(r'^CMAKE_CXX_COMPILER:[^=]+=(.+)$',cache,re.M)
     if not value:raise ValueError('Missing configured compiler')
-    exe=pathlib.Path(value[1].strip())
+    import shutil  # CMake 4 caches a bare -DCMAKE_CXX_COMPILER name such as clang++ as given
+    exe=pathlib.Path(shutil.which(value[1].strip()) or value[1].strip())
     result={'path':str(exe),'sha256':sha(exe.read_bytes()),'sdk_include':os.environ.get('INCLUDE',''),'sdk_lib':os.environ.get('LIB','')}
     result['build_flags']=[line for line in cache.splitlines() if line.startswith(('CMAKE_BUILD_TYPE:','CMAKE_CXX_FLAGS','CMAKE_EXE_LINKER_FLAGS','CMAKE_CXX_COMPILER_TARGET:'))]
     # Compiler feedback is an input too; changing a profile must invalidate native output.
