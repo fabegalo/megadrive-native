@@ -267,8 +267,8 @@ def archive(output, destination):
         else:
             # ZIP times have no time zone: a build-time stamp extracts in the future west of the
             # build host and Ninja then reconfigures forever. One day before the source commit is
-            # in the past everywhere and keeps the archive reproducible.
-            stamp = time.gmtime(int(git('log', '-1', '--format=%ct').strip()) - 86400)[:6]
+            # in the past everywhere and keeps the archive reproducible. ZIP keeps even seconds only.
+            stamp = time.gmtime((int(git('log', '-1', '--format=%ct').strip()) - 86400) & ~1)[:6]
             with zipfile.ZipFile(pending, 'x', zipfile.ZIP_DEFLATED, compresslevel=6) as files:
                 for path in sorted(output.rglob('*')):
                     if path.is_symlink():
