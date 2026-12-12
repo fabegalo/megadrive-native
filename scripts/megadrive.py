@@ -1,6 +1,7 @@
 """Read-only import, offline AOT preparation, verified cache and supervised sessions."""
 import argparse,functools,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts'))  # tests load this file by path
 from compute_version import current as current_version  # VERSION in packages and CI, else computed -dev
 VERSION=current_version()
 # A release package keeps user data outside its own folder (the launcher sets MDN_DATA_DIR),
