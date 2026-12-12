@@ -36,7 +36,7 @@ The common architecture above is already requested. Its unvalidated internal cho
 
 - Execution: `src/codegen.cpp` (offline 68000 compiler), `scripts/z80_codegen.py`, `scripts/sh2_codegen.py`, `src/static_z80.cpp`, `src/32x_native.cpp`, `src/sh2_*` and `src/code_memory.hpp`. Generated modules carry input, revision, tool and ABI identity and are reused while those are unchanged.
 - Hardware: `external/ares` pinned by `deps.lock.json` and the gitlink; `scripts/adapt.py` writes build-local adaptations that keep upstream notices and an input/output hash receipt, and upstream files stay unchanged. PicoDrive and Genesis Plus GX are technical references, not integration sources; Musashi is a CPU reference, not the executor.
-- Session and host: `src/session.cpp`, `src/host.hpp` and its OS adapters (`src/host_windows.cpp`; Linux/macOS follow snes-native's SDL 3 adapter behind the same interface), never a second runtime. Preserve SRAM, EEPROM, backup RAM, regional profiles and saves.
+- Session and host: `src/session.cpp`, `src/host.hpp` and its OS adapters (`src/host_windows.cpp`; `src/host_sdl.cpp` on Linux/macOS over SDL 3, as in snes-native), never a second runtime. Preserve SRAM, EEPROM, backup RAM, regional profiles and saves.
 - Launcher and release: `scripts/megadrive.py` (import, prepare, run, play), the Qt `launcher/`, `VERSION`, `scripts/package.py`, `verify_package.py`, `release_manifest.py`, `update.py` and `.github/workflows/`. Consult only relevant sections of `README.md` and `docs/architecture.md`.
 
 ## 4. Implementation, correctness and validation

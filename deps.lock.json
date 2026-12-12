@@ -6,7 +6,7 @@
     "role": "Hardware, scheduler and native instruction semantic helpers; original CPU dispatch excluded"
   },
   "release_tools": {
-    "note": "Redistributed in Windows release packages only; every archive is SHA-256 verified before use. Qt sources supply the license texts of the deployed Qt 6.8.3 runtime.",
+    "note": "Python, CMake and Ninja are redistributed in Windows packages, SDL 3 in Linux and macOS packages; every archive is SHA-256 verified before use. Qt sources supply the license texts of the deployed Qt 6.8.3 runtime.",
     "windows-x64": {
       "python": {
         "version": "3.15.2",
@@ -48,6 +48,12 @@
         "filename": "ninja-1.13.1-winarm64.zip",
         "sha256": "fb959b674970e36a7c9a23191524b80fb5298fc71fc98bfa42456bcc0a8dfb2f"
       }
+    },
+    "sdl3": {
+      "version": "3.4.22",
+      "license": "Zlib",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz",
+      "sha256": "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
     },
     "qt_sources": {
       "qtbase": {

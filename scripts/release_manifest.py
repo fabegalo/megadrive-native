@@ -1,8 +1,9 @@
 """Check CI package candidates and write release-manifest.json (a CI record, not an asset).
 
 Every archive must match its .sha256, extract safely, pass verify_package and come from
-the tagged commit with the tagged version. A platform is published only when its package
-can run interactive sessions (a native host adapter exists); the others stay CI candidates.
+the tagged commit with the tagged version. A platform is published only when it is in
+--require (the distribution-qualified set) and its package can run interactive sessions;
+the others stay CI candidates with the reason recorded.
 Prints only the archives to upload, one per line; GitHub shows each asset's SHA-256.
 Publishes nothing itself.
 """
@@ -86,9 +87,11 @@ def main():
         entry.update(compiled_and_tested=True, sha256=sha(archive), bytes=archive.stat().st_size,
                      qt=manifest['qt_version'], interactive_host=manifest['interactive_host'],
                      execution_validated=manifest['execution_validated'])
-        if manifest['interactive_host']:
+        if manifest['interactive_host'] and platform in args.require:
             entry['published'] = True
             uploads.append(archive)
+        elif manifest['interactive_host']:
+            entry['reason'] = 'interactive host adapter not yet qualified for distribution'
         else:
             entry['reason'] = 'no interactive host adapter on this platform yet (headless sessions only)'
         entries.append(entry)

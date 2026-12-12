@@ -208,7 +208,7 @@ void Host::audio(short l, short r) {
   }
 }
 } // namespace mdn
-#else
+#elif !defined(MDN_HOST_SDL) // Linux/macOS without SDL 3: headless sessions only
 namespace mdn {
 struct Host::State {};
 Host::Host(bool h) : headless(h), state(std::make_unique<State>()) {
@@ -265,6 +265,7 @@ void mdn::writeDurably(const std::filesystem::path &path, const void *data, std:
     throw std::runtime_error("Save memory write failed");
 }
 
+#ifndef MDN_HOST_SDL // host_sdl.cpp has its own title and close reason
 void mdn::Host::status(const std::string &text) {
 #ifdef _WIN32
   if (!headless) {
@@ -283,3 +284,4 @@ const char *mdn::Host::closeReason() const {
   return "none";
 #endif
 }
+#endif

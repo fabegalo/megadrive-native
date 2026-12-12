@@ -8,6 +8,8 @@ DATA=os.environ.get('MDN_DATA_DIR')
 LOCAL=pathlib.Path(DATA).resolve() if DATA else ROOT/'.local'
 BUILD=LOCAL/'build' if DATA else ROOT/'build'
 CONTENT=LOCAL/'content' if DATA else ROOT/'content'
+# Linux/macOS release packages carry SDL 3 (headers and library) for the session window.
+SDL3=ROOT/'sdl3'
 def sha(data):return hashlib.sha256(data).hexdigest()
 # Mega-CD console profile -> required BIOS header region; each profile is qualified separately.
 # Model 2 units carry the "CD2 BOOT ROM" with a "<region> 2" header; CDX/Multi-Mega are other units.
@@ -276,7 +278,8 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'tmss':tmss,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp',directory/'static-analysis.json',*sorted(directory.glob('static-*.bin'))]}}
     receipt['static_analysis']=json.loads((directory/'static-analysis.json').read_text())
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
-    run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix()])
+    run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix(),
+         *(['-DMDN_SDL3=ON','-DSDL3_DIR='+(SDL3/'lib/cmake/SDL3').as_posix()] if SDL3.is_dir() else [])])
     exe=build/('mdn-machine.exe' if os.name=='nt' else 'mdn-machine')
     ledger=build/'native-receipt.json'
     trusted=json.loads(ledger.read_text()) if ledger.exists() else {}
@@ -347,6 +350,9 @@ def main():
     if a.frames:args+=['--frames',str(a.frames)]
     env=dict(os.environ)
     if (ROOT/'vcruntime140.dll').exists():env['PATH']=str(ROOT)+os.pathsep+env.get('PATH','')  # packaged Microsoft C++ runtime
+    if SDL3.is_dir():
+        name='DYLD_LIBRARY_PATH' if sys.platform=='darwin' else 'LD_LIBRARY_PATH'
+        env[name]=str(SDL3/'lib')+(os.pathsep+env[name] if env.get(name) else '')
     return subprocess.run([str(x) for x in args],timeout=900 if a.headless else None,env=env).returncode
 if __name__=='__main__':
     try:sys.exit(main())

@@ -36,7 +36,7 @@ No clone, IDE or programming knowledge is needed to install and use it.
 | --- | --- |
 | `megadrive-native-<version>-windows-x64.zip` | Built and tested by CI. Launcher, preparation and sessions validated with original software from the extracted package on the maintainer's Windows x64 PC ([validated with this package](#validated-with-this-package)) |
 | `megadrive-native-<version>-windows-arm64.zip` | Built and tested by CI (owned synthetic cartridge, headless). Never run on ARM64 hardware: unvalidated |
-| `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Built and tested by CI as candidates, **not published**: these systems have no interactive window/audio/input adapter yet, only headless sessions |
+| `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Built and tested by CI as candidates, **not published**: the SDL 3 window/audio/input adapter they carry has not been run interactively, so they are not qualified |
 
 A release is published only when every target's native build, tests, package content
 verification and clean-install smoke (prepare and run an owned synthetic SRAM cartridge
@@ -141,7 +141,8 @@ physical controllers were **not** checked in this run.
 
 ### Known limitations
 
-- Interactive sessions exist only on Windows; Linux and macOS packages are not published.
+- Interactive sessions are qualified only on Windows. Linux and macOS packages carry an SDL 3 adapter that CI
+  builds and runs headless only; they are not published until a session is validated there.
 - Preparing a game needs the Microsoft C++ Build Tools with Clang (not redistributable).
 - Cold static preparation is not complete for every program. Disc-loaded and device-computed
   code (Sonic CD gameplay overlays, for example) still stops with **AOT_MISS** (exit 3) instead
@@ -275,8 +276,8 @@ pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persiste
 banked-ROM dispatch are implemented (see [Cartridge boards and saves](#cartridge-boards-and-saves)),
 but no commercial SRAM, EEPROM or mapper cartridge was available locally, so they are
 qualified only with synthetic original programs. Compilation alone does not
-establish those properties. Linux x64 and macOS Apple Silicon are goals;
-interactive adapters for them are not implemented.
+establish those properties. Linux x64 and macOS Apple Silicon are goals; their
+SDL 3 adapter (`src/host_sdl.cpp`) has not run an interactive session yet.
 
 Sonic CD USA was booted by that same original BIOS, through its CDD/CDC loader,
 into its original title, opening movie and Palmtree Panic. The first-stage

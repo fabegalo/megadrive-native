@@ -35,7 +35,7 @@ Não é preciso clonar o repositório, abrir uma IDE nem saber programar para in
 | --- | --- |
 | `megadrive-native-<versão>-windows-x64.zip` | Compilado e testado pelo CI. Launcher, preparação e sessões validados com software original a partir do pacote extraído no PC Windows x64 do mantenedor ([validado com este pacote](#validado-com-este-pacote)) |
 | `megadrive-native-<versão>-windows-arm64.zip` | Compilado e testado pelo CI (cartucho sintético próprio, sem janela). Nunca executado em hardware ARM64: não validado |
-| `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Compilados e testados pelo CI como candidatos, **não publicados**: esses sistemas ainda não têm adaptador interativo de janela/áudio/entrada, só sessões sem janela |
+| `…-linux-x64.tar.gz`, `…-linux-arm64.tar.gz`, `…-macos-x64.zip`, `…-macos-arm64.zip` | Compilados e testados pelo CI como candidatos, **não publicados**: o adaptador SDL 3 de janela/áudio/entrada que levam ainda não rodou uma sessão interativa, então não estão qualificados |
 
 Uma versão só é publicada quando a compilação nativa, os testes, a verificação do conteúdo do
 pacote e o teste de instalação limpa (preparar e executar duas vezes um cartucho SRAM sintético
@@ -140,7 +140,8 @@ janela da sessão por 1.800 quadros. Som audível e controles físicos **não** 
 
 ### Limitações conhecidas
 
-- Sessões interativas existem só no Windows; pacotes Linux e macOS não são publicados.
+- Sessões interativas só estão qualificadas no Windows. Pacotes Linux e macOS levam um adaptador SDL 3 que o CI
+  compila e executa só sem janela; não são publicados até uma sessão ser validada nesses sistemas.
 - Preparar um jogo exige o Microsoft C++ Build Tools com Clang (não redistribuível).
 - A preparação estática a frio não é completa para todo programa. Código carregado do disco ou
   calculado por dispositivos (overlays da jogabilidade de Sonic CD, por exemplo) ainda para com
@@ -522,7 +523,7 @@ Valida execução nativa real, frames, PCM, recusa de ROM modificada e preserva�
 - **Mega-CD:** ampliar a cobertura do Sonic CD e outros jogos, código cell/dot, bancos e revisões, e precisão de CDD/CDC, PCM/CDDA e temporização.
 - **32X:** qualificar outros cartuchos e revisões; o perfil combinado Mega-CD + 32X continua pendente.
 - SVP, revisões regionais, Nomad, CDX, Wondermega, Mega-Tech, Mega Play e outras variantes verificadas.
-- Adaptadores Windows adicionais, Linux x64 e macOS Apple Silicon.
+- Adaptadores Windows adicionais; validar a sessão interativa SDL 3 em Linux x64 e macOS Apple Silicon.
 - Caminho gráfico Native/Enhanced preservando efeitos e o estado único.
 
 Todas são **metas, não funcionalidades implementadas**. Consulte [arquitetura](docs/architecture.md), [AGENTS.md](AGENTS.md) e [avisos de terceiros](THIRD_PARTY_NOTICES.md).

@@ -2,8 +2,9 @@
 
 The package holds the Qt launcher, the CLI and its offline AOT/preparation sources,
 the pinned ares subset (exported from Git with its blob identities), and on Windows
-the pinned Python, CMake and Ninja plus the Microsoft C++ runtime. Games, BIOS,
-firmware, saves, caches and generated translations are never included.
+the pinned Python, CMake and Ninja plus the Microsoft C++ runtime, and on Linux and
+macOS SDL 3 for the session window. Games, BIOS, firmware, saves, caches and generated
+translations are never included.
 """
 import argparse
 import configparser
@@ -236,6 +237,22 @@ def deploy_qt(build, output, cache_values, target):
     return found[0] if found else ''
 
 
+def bundle_sdl3(prefix, output):
+    """SDL 3 headers, shared library and CMake package, for preparing and running sessions."""
+    target = output / 'sdl3'
+    shutil.copytree(prefix / 'include/SDL3', target / 'include/SDL3')
+    shutil.copytree(prefix / 'lib/cmake/SDL3', target / 'lib/cmake/SDL3')
+    for library in (prefix / 'lib').glob('libSDL3*'):
+        if library.is_symlink():
+            (target / 'lib' / library.name).symlink_to(os.readlink(library))
+        elif library.suffix != '.a':
+            copy(library, target / 'lib' / library.name)
+    license_file = next(prefix.glob('share/licenses/SDL3/LICENSE.txt'), None)
+    if license_file is None:
+        raise ValueError('SDL 3 license text not found in ' + str(prefix))
+    copy(license_file, output / 'licenses/SDL3/LICENSE.txt')
+
+
 def archive(output, destination):
     destination = destination.resolve()
     checksum = destination.with_name(destination.name + '.sha256')
@@ -281,6 +298,7 @@ def main():
     parser.add_argument('--platform', choices=PLATFORMS)
     parser.add_argument('--archive', type=Path, help='also write this .zip/.tar.gz and its .sha256')
     parser.add_argument('--cache', type=Path, default=ROOT / '.local/release-cache', help='pinned download cache')
+    parser.add_argument('--sdl3', type=Path, help='installed SDL 3 prefix (Linux/macOS session window)')
     args = parser.parse_args()
     host = {'Windows': 'windows', 'Linux': 'linux', 'Darwin': 'macos'}[platform.system()]
     target = args.platform or host + '-' + ('arm64' if platform.machine().lower() in {'arm64', 'aarch64'} else 'x64')
@@ -299,13 +317,15 @@ def main():
     qt_version = deploy_qt(build, output, values, target)
     tools = windows_runtime(output, target.split('-')[1], args.cache) if host == 'windows' else {}
     qt_licenses(output, args.cache)
+    if args.sdl3 and host != 'windows':
+        bundle_sdl3(args.sdl3.resolve(), output)
     files = {p.relative_to(output).as_posix(): sha(p) for p in sorted(output.rglob('*')) if p.is_file() and not p.is_symlink()}
     manifest = dict(format=1, name='megadrive-native', version=version, platform=target,
                     source_commit=git('rev-parse', 'HEAD').strip(),
                     source_dirty=bool(git('status', '--porcelain', '--', *SOURCES, *SOURCE_DIRS).strip()),
                     ares_revision=json.loads((ROOT / 'deps.lock.json').read_text())['ares']['revision'],
                     qt_version=qt_version, bundled_tools=tools,
-                    interactive_host=host == 'windows', execution_validated=target in EXECUTION_VALIDATED,
+                    interactive_host=host == 'windows' or (output / 'sdl3').is_dir(), execution_validated=target in EXECUTION_VALIDATED,
                     files=files,
                     links={p.relative_to(output).as_posix(): os.readlink(p) for p in sorted(output.rglob('*')) if p.is_symlink()})
     (output / 'package-manifest.json').write_text(json.dumps(manifest, indent=1) + '\n', encoding='utf-8', newline='\n')
