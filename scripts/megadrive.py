@@ -1,7 +1,8 @@
 """Read-only import, offline AOT preparation, verified cache and supervised sessions."""
 import argparse,functools,hashlib,json,os,pathlib,platform,subprocess,sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-VERSION=(ROOT/'VERSION').read_text(encoding='utf-8').strip()
+from compute_version import current as current_version  # VERSION in packages and CI, else computed -dev
+VERSION=current_version()
 # A release package keeps user data outside its own folder (the launcher sets MDN_DATA_DIR),
 # so replacing the package keeps the catalog, preparations, saves and build cache.
 DATA=os.environ.get('MDN_DATA_DIR')

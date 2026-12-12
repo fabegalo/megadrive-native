@@ -415,10 +415,13 @@ launcher only, not game compatibility.
 
 ## Binary distribution
 
-`VERSION` is the single version source: CMake (project, launcher `LAUNCHER_VERSION`,
-`mdn-machine --version` and the session result's `version`), `megadrive.py --version`,
-the preparation key (VERSION is one of its hashed sources), package names, manifests,
-the About page and release tags all read it. `scripts/package.py` builds one archive per
+The version comes from Conventional Commits: `scripts/compute_version.py` applies the rules
+of x360-native's `compute-version.ps1`, continuing from the published v0.1.0-alpha.2. A
+release tag is the computed version, optionally with its channel suffix; CI builds
+`<computed>-ci.<run>` and a checkout `<computed>-dev`. CI and `scripts/package.py` write
+`VERSION`, which CMake (launcher `LAUNCHER_VERSION`, `mdn-machine --version` and the session
+result's `version`), `megadrive.py --version`, the preparation key, package names,
+manifests, the About page and the updater read. `scripts/package.py` builds one archive per
 OS/architecture on its own native CI runner. The archive holds the launcher, the CLI
 scripts, the runtime sources, an exported subset of the pinned ares tree (raw Git blobs
 listed in `external/ares-source.json`; `adapt.py` verifies every blob id when no `.git`

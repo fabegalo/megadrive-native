@@ -6,9 +6,10 @@
 # image-format plugin, when present, decodes the project banner.
 cmake_minimum_required(VERSION 3.24)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" MDN_VERSION LIMIT_COUNT 1)
-  string(REGEX MATCH "^[0-9]+[.][0-9]+[.][0-9]+" MDN_VERSION_CORE "${MDN_VERSION}")
-  project(megadrive-native-launcher VERSION ${MDN_VERSION_CORE} LANGUAGES CXX)
+  project(megadrive-native-launcher LANGUAGES CXX)
+  find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+  execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/compute_version.py" --current
+    OUTPUT_VARIABLE MDN_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
   set(MDN_LAUNCHER ON)
   enable_testing()
 endif()
