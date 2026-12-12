@@ -29,10 +29,10 @@ def versions():
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     assert update.parse(version), 'VERSION must be MAJOR.MINOR.PATCH[-alpha|beta|rc.N]'
     # The release title is the first line of the English notes, in the sibling projects' form.
-    notes = ROOT / f'docs/releases/v{version}.md'
-    assert (ROOT / f'docs/releases/v{version}.pt-BR.md').is_file(), 'missing Portuguese release notes'
-    channel = {'alpha': 'Alpha', 'beta': 'Beta', 'rc': 'Release Candidate'}.get(version.partition('-')[2].split('.')[0], 'Stable')
-    assert notes.read_text(encoding='utf-8').splitlines()[0] == f'# megadrive-native v{version} — {channel} Release', notes
+    notes = ROOT / f'docs/releases/{version}.md'
+    assert (ROOT / f'docs/releases/{version}.pt-BR.md').is_file(), 'missing Portuguese release notes'
+    channel = {'alpha': 'Alpha Release', 'beta': 'Beta Release', 'rc': 'Release Candidate'}.get(version.partition('-')[2].split('.')[0], 'Stable Release')
+    assert notes.read_text(encoding='utf-8').splitlines()[0] == f'# megadrive-native v{version} — {channel}', notes
     # Every consumer reads VERSION; none keeps its own number.
     assert 'file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" MDN_VERSION' in (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
     assert 'LAUNCHER_VERSION="${MDN_VERSION}"' in (ROOT / 'launcher/CMakeLists.txt').read_text(encoding='utf-8')
