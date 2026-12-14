@@ -364,7 +364,9 @@ The final 600-frame headless regression reproduced the same PPM and WAV bytes:
 - WAV SHA-256: 14c1f6a540054ee624b0f92c8c9799baf6daa98cb60be97170da629ee1de9d2e
 
 These hashes apply to the stated Golden Axe revision, NTSC-U non-TMSS profile,
-600 frames and no headless input. They demonstrate reproducibility, not
+600 frames, no headless input and controller port 2 empty (`--pad2 none`). With the default
+second three-button pad the game reads port 2 (151 more 68000 instructions): the frame is the
+same and the WAV is 96bb3276cbb8cd4883b072ba9a857da28df0e58a22657d7c5347c64005672c27. They demonstrate reproducibility, not
 physical-console conformance. The altered-ROM negative control was rejected
 before machine execution and the original file hash remained unchanged.
 

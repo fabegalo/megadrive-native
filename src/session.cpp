@@ -192,11 +192,24 @@ struct Session : ares::Platform {
   std::shared_ptr<vfs::directory> savePak;
   std::uint64_t cddaNonzero = 0, pcmNonzero = 0, pwmNonzero = 0;
   struct Press {
-    unsigned first, last;
+    unsigned first, last, port;
     std::string button;
   };
   std::vector<Press> recordedInput;
-  std::string pad = "auto";
+  std::string pad = "auto", pad2 = "auto";
+  // Controller port of an input node: its peripheral hangs under "Controller Port 1/2";
+  // the console's own Reset button reports as port 1, as before port 2 existed.
+  std::map<const void *, unsigned> inputPorts;
+  unsigned portOf(Node::Input::Input n) {
+    auto known = inputPorts.find(n.get());
+    if (known != inputPorts.end())
+      return known->second;
+    unsigned port = 1;
+    for (auto p = n->parent().lock(); p; p = p->parent().lock())
+      if (p->name() == "Controller Port 2")
+        port = 2;
+    return inputPorts[n.get()] = port;
+  }
   explicit Session(bool h) : host(h) {}
   auto pak(Node::Object n) -> std::shared_ptr<vfs::directory> override {
     if (n->name() == "Mega CD Disc")
@@ -214,9 +227,10 @@ struct Session : ares::Platform {
   }
   void input(Node::Input::Input n) override {
     if (auto b = n->cast<Node::Input::Button>()) {
-      bool value = host.button(n->name().data());
+      const unsigned port = portOf(n);
+      bool value = host.button(n->name().data(), port);
       for (const auto &press : recordedInput)
-        if (host.frames >= press.first && host.frames < press.last &&
+        if (host.frames >= press.first && host.frames < press.last && press.port == port &&
             press.button == n->name().data())
           value = true;
       b->setValue(value);
@@ -237,6 +251,14 @@ struct Session : ares::Platform {
       std::istringstream row(line);
       if (!(row >> press.first >> press.last >> press.button) || (row >> extra))
         throw std::runtime_error("Malformed controller input recording");
+      // "P2.<button>" presses controller port 2; a bare name is port 1 (or console Reset).
+      press.port = 1;
+      if (press.button.starts_with("P2.")) {
+        press.button.erase(0, 3);
+        press.port = 2;
+        if (press.button == "Reset")
+          throw std::runtime_error("Invalid recorded controller input");
+      }
       if (press.first >= press.last || press.last > 36000 || !buttons.contains(press.button) ||
           recordedInput.size() >= 10000)
         throw std::runtime_error("Invalid recorded controller input");
@@ -373,11 +395,18 @@ struct Session : ares::Platform {
       MegaDrive::cartridgeSlot.port->connect();
     }
     // The six-button Fighting Pad by choice, or when the cartridge header lists device '6'.
-    bool six = pad == "6" || (pad == "auto" && (mega32X || (!megaCD && rom.size() >= 0x1a0 &&
-                                                            std::find(rom.begin() + 0x190, rom.begin() + 0x1a0,
-                                                                      '6') != rom.begin() + 0x1a0)));
+    const bool headerSix = mega32X || (!megaCD && rom.size() >= 0x1a0 &&
+                                       std::find(rom.begin() + 0x190, rom.begin() + 0x1a0, '6') !=
+                                           rom.begin() + 0x1a0);
+    bool six = pad == "6" || (pad == "auto" && headerSix);
     MegaDrive::controllerPort1.port->allocate(six ? "Fighting Pad" : "Control Pad");
     MegaDrive::controllerPort1.port->connect();
+    // Port 2 holds a second pad unless explicitly left empty (an unconnected port reads $7F).
+    if (pad2 != "none") {
+      bool six2 = pad2 == "6" || (pad2 == "auto" && headerSix);
+      MegaDrive::controllerPort2.port->allocate(six2 ? "Fighting Pad" : "Control Pad");
+      MegaDrive::controllerPort2.port->connect();
+    }
     node->power(false);
     if (six)
       host.status(std::string(mega32X ? "Original 32X" : "Original") + " | six-button pad");
@@ -508,7 +537,7 @@ int main(int argc, char **argv) {
     unsigned limit = 0;
     std::filesystem::path stateDirectory;
     std::filesystem::path inputRecording;
-    std::string pad = "auto", keymap;
+    std::string pad = "auto", pad2 = "auto", keymap;
     std::filesystem::path disc;
     std::filesystem::path firmware[3], tmss;
     unsigned audioStartFrame = 0;
@@ -528,6 +557,10 @@ int main(int argc, char **argv) {
         pad = argv[++i];
         if (pad != "auto" && pad != "3" && pad != "6")
           throw std::runtime_error("--pad must be auto, 3 or 6");
+      } else if (std::string(argv[i]) == "--pad2" && i + 1 < argc) {
+        pad2 = argv[++i];
+        if (pad2 != "auto" && pad2 != "3" && pad2 != "6" && pad2 != "none")
+          throw std::runtime_error("--pad2 must be auto, 3, 6 or none");
       } else if (std::string(argv[i]) == "--keymap" && i + 1 < argc) {
         keymap = argv[++i];
       } else if (std::string(argv[i]) == "--input-script" && i + 1 < argc)
@@ -557,7 +590,9 @@ int main(int argc, char **argv) {
     std::filesystem::create_directories(mdn::discovery);
     Session session(headless);
     session.pad = pad;
-    // BUTTON=VK pairs separated by commas; unknown buttons and codes are rejected.
+    session.pad2 = pad2;
+    // BUTTON=VK pairs separated by commas (P2.BUTTON for port 2); unknown buttons and codes are
+    // rejected.
     std::istringstream bindings(keymap);
     for (std::string pair; std::getline(bindings, pair, ',');) {
       auto at = pair.find('=');
@@ -565,10 +600,15 @@ int main(int argc, char **argv) {
       int code = 0;
       if (at != std::string::npos && at + 1 < pair.size() && std::isdigit((unsigned char)pair[at + 1]))
         code = std::stoi(pair.substr(at + 1), &used);
-      if (!code || !session.host.keys.contains(pair.substr(0, at)) || used != pair.size() - at - 1 ||
-          code > 254)
+      std::string button = at == std::string::npos ? pair : pair.substr(0, at);
+      auto *map = &session.host.keys;
+      if (button.starts_with("P2.")) {
+        button.erase(0, 3);
+        map = &session.host.keys2;
+      }
+      if (!code || !map->contains(button) || used != pair.size() - at - 1 || code > 254)
         throw std::runtime_error("Invalid --keymap entry: " + pair);
-      session.host.keys[pair.substr(0, at)] = code;
+      (*map)[button] = code;
     }
     std::copy(std::begin(firmware), std::end(firmware), std::begin(session.firmware));
     session.tmss = tmss;

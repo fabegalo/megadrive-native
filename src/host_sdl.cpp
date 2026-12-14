@@ -1,6 +1,6 @@
 // Interactive Linux/macOS host adapter over SDL 3: the same window, title, 48 kHz audio pacing,
-// keyboard bindings (Windows virtual-key codes, as the launcher stores them) and controller-1
-// layout as the Win32 adapter. Hardware state is untouched.
+// keyboard bindings (Windows virtual-key codes, as the launcher stores them) and gamepad layout
+// for controller ports 1 and 2 as the Win32 adapter. Hardware state is untouched.
 #include "host.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -14,7 +14,8 @@ struct Host::State {
   SDL_Renderer *renderer{};
   SDL_Texture *texture{};
   SDL_AudioStream *audio{};
-  SDL_Gamepad *gamepad{};
+  // The first two connected gamepads feed controller ports 1 and 2.
+  std::array<SDL_Gamepad *, 2> gamepads{};
   bool started = false, closed = false;
   const char *closeReason = "none";
   std::array<short, 2048> block{};
@@ -80,8 +81,9 @@ Host::Host(bool h) : headless(h), state(std::make_unique<State>()) {
 Host::~Host() {
   if (!state->started)
     return;
-  if (state->gamepad)
-    SDL_CloseGamepad(state->gamepad);
+  for (auto *gamepad : state->gamepads)
+    if (gamepad)
+      SDL_CloseGamepad(gamepad);
   SDL_DestroyAudioStream(state->audio);
   if (state->texture)
     SDL_DestroyTexture(state->texture);
@@ -118,14 +120,18 @@ bool Host::poll() {
       s.pulseUntil.fill(0);
       break;
     case SDL_EVENT_GAMEPAD_ADDED:
-      if (!s.gamepad)
-        s.gamepad = SDL_OpenGamepad(e.gdevice.which);
+      for (auto &gamepad : s.gamepads)
+        if (!gamepad) {
+          gamepad = SDL_OpenGamepad(e.gdevice.which);
+          break;
+        }
       break;
     case SDL_EVENT_GAMEPAD_REMOVED:
-      if (s.gamepad && SDL_GetGamepadID(s.gamepad) == e.gdevice.which) {
-        SDL_CloseGamepad(s.gamepad);
-        s.gamepad = nullptr;
-      }
+      for (auto &gamepad : s.gamepads)
+        if (gamepad && SDL_GetGamepadID(gamepad) == e.gdevice.which) {
+          SDL_CloseGamepad(gamepad);
+          gamepad = nullptr;
+        }
       break;
     default:
       break;
@@ -133,7 +139,7 @@ bool Host::poll() {
   }
   return !s.closed;
 }
-bool Host::button(const std::string &name) {
+bool Host::button(const std::string &name, unsigned port) {
   ++input_polls;
   if (headless)
     return false;
@@ -146,11 +152,13 @@ bool Host::button(const std::string &name) {
       {"X", SDL_GAMEPAD_BUTTON_NORTH},             {"Y", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
       {"Z", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},    {"Mode", SDL_GAMEPAD_BUTTON_BACK}};
   auto &s = *state;
-  auto bound = keys.find(name);
-  if (bound != keys.end() && keyDown(s, bound->second))
+  const auto &map = port == 2 ? keys2 : keys;
+  auto bound = map.find(name);
+  if (bound != map.end() && keyDown(s, bound->second))
     return true;
   auto mapped = pad.find(name);
-  return mapped != pad.end() && s.gamepad && SDL_GetGamepadButton(s.gamepad, mapped->second);
+  auto *gamepad = s.gamepads[port == 2 ? 1 : 0];
+  return mapped != pad.end() && gamepad && SDL_GetGamepadButton(gamepad, mapped->second);
 }
 void Host::video(const std::uint32_t *data, unsigned pitch, unsigned w, unsigned h) {
   width = w;

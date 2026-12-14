@@ -27,8 +27,9 @@ struct Host::State {
   std::string title = "megadrive-native | Original | arrows, Z/X/C, Enter";
   std::chrono::steady_clock::time_point fpsStart = std::chrono::steady_clock::now();
   std::uint64_t fpsFrame = 0;
-  XINPUT_STATE pad{};
-  bool padConnected = false;
+  // XInput user index 0 feeds controller port 1, index 1 port 2.
+  std::array<XINPUT_STATE, 2> pad{};
+  std::array<bool, 2> padConnected{};
 };
 static LRESULT CALLBACK windowProc(HWND w, UINT m, WPARAM p, LPARAM l) {
   auto *s = reinterpret_cast<Host::State *>(GetWindowLongPtrW(w, GWLP_USERDATA));
@@ -110,10 +111,11 @@ bool Host::poll() {
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
-  state->padConnected = XInputGetState(0, &state->pad) == ERROR_SUCCESS;
+  for (DWORD user = 0; user < 2; ++user)
+    state->padConnected[user] = XInputGetState(user, &state->pad[user]) == ERROR_SUCCESS;
   return !state->closed;
 }
-bool Host::button(const std::string &name) {
+bool Host::button(const std::string &name, unsigned port) {
   ++input_polls;
   if (headless)
     return false;
@@ -128,11 +130,13 @@ bool Host::button(const std::string &name) {
   for (auto &[button, bit] : pad)
     if (name == button)
       mask = bit;
-  auto bound = keys.find(name);
-  int key = bound == keys.end() ? 0 : bound->second;
+  const unsigned user = port == 2 ? 1 : 0;
+  const auto &map = port == 2 ? keys2 : keys;
+  auto bound = map.find(name);
+  int key = bound == map.end() ? 0 : bound->second;
   return (GetForegroundWindow() == state->window && key &&
           (state->keys[key] || state->frame < state->pulseUntil[key])) ||
-         (state->padConnected && (state->pad.Gamepad.wButtons & mask));
+         (state->padConnected[user] && (state->pad[user].Gamepad.wButtons & mask));
 }
 void Host::video(const std::uint32_t *data, unsigned pitch, unsigned w, unsigned h) {
   width = w;
@@ -217,7 +221,7 @@ Host::Host(bool h) : headless(h), state(std::make_unique<State>()) {
 }
 Host::~Host() = default;
 bool Host::poll() { return true; }
-bool Host::button(const std::string &) {
+bool Host::button(const std::string &, unsigned) {
   ++input_polls;
   return false;
 }

@@ -79,7 +79,8 @@ def main():
             out.mkdir()
             inputs = out / 'buttons.input'
             inputs.write_text(recording)
-            command = [str(machine), str(bios), str(out), '--headless', '--frames', str(frames),
+            # Reference frames were recorded with controller port 2 empty.
+            command = [str(machine), str(bios), str(out), '--headless', '--frames', str(frames), '--pad2', 'none',
                        '--state-dir', str(state), '--input-script', str(inputs)]
             if disc: command += ['--disc', str(disc.resolve())]
             process = subprocess.run(command,

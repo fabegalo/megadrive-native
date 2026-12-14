@@ -26,12 +26,13 @@ def main():
         out=pathlib.Path(tmp).resolve();assert out.parent==scratch.resolve()
         inputs=out/'buttons.input'
         common='1200 1202 Start\n1400 1402 Start\n1600 1602 A\n'
-        base=[str(machine),str(rom),str(out),'--headless','--frames','3000','--audio-start-frame','2400','--input-script',str(inputs)]
+        # The reference hashes were recorded with controller port 2 empty; MK II reads port 2 too.
+        base=[str(machine),str(rom),str(out),'--headless','--frames','3000','--audio-start-frame','2400','--input-script',str(inputs),'--pad2','none']
         firmware_args=[]
         for role in ('vector','master','slave'):firmware_args+=['--firmware-'+role,firmware[role]['path']]
         equivalence=[]
         for enabled in ('0','1'):
-            probe=[str(machine),str(rom),str(out),'--headless','--frames','600']+firmware_args
+            probe=[str(machine),str(rom),str(out),'--headless','--frames','600','--pad2','none']+firmware_args
             process=subprocess.run(probe,capture_output=True,text=True,timeout=120,
                 env=os.environ|{'MDN_POLL_ACCELERATION':enabled})
             assert process.returncode==0,process.stdout+process.stderr

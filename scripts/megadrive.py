@@ -309,11 +309,13 @@ def main():
     parser.add_argument('--input-script',type=pathlib.Path)
     parser.add_argument('--audio-start-frame',type=int,default=0)
     parser.add_argument('--pad',choices=['auto','3','6'],default='auto',help='controller 1: three-button, six-button, or by cartridge header')
-    parser.add_argument('--keymap',default='',help='keyboard bindings as BUTTON=VK[,BUTTON=VK...] (Windows virtual-key codes)')
+    parser.add_argument('--pad2',choices=['auto','3','6','none'],default='auto',help='controller 2: three-button, six-button, by cartridge header, or no controller')
+    parser.add_argument('--keymap',default='',help='keyboard bindings as BUTTON=VK[,BUTTON=VK...] (Windows virtual-key codes); P2.BUTTON binds controller 2')
     parser.add_argument('--cold',action='store_true',help='prepare from static analysis only, ignoring captured session variants')
     a=parser.parse_args()
     import re
-    if a.keymap and not re.fullmatch(r'(Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode|Reset)=\d{1,3}(,(Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode|Reset)=\d{1,3})*',a.keymap):raise ValueError('Invalid --keymap')
+    binding=r'(?:(?:P2\.)?(?:Up|Down|Left|Right|A|B|C|Start|X|Y|Z|Mode)|Reset)=\d{1,3}'
+    if a.keymap and not re.fullmatch(binding+'(,'+binding+')*',a.keymap):raise ValueError('Invalid --keymap')
     if a.disc and a.profile not in MEGA_CD:raise ValueError('A disc requires the Mega-CD profile')
     disc=inspect_disc(a.disc) if a.disc else None
     firmware=inspect_32x_firmware(a.firmware_dir) if a.profile=='32x-ntsc-u' else None
@@ -359,3 +361,4 @@ def main():
 if __name__=='__main__':
     try:sys.exit(main())
     except (ValueError,OSError,subprocess.SubprocessError) as e:print('Blocked:',e,file=sys.stderr);sys.exit(1)
+    if a.pad2!='auto':args+=['--pad2',a.pad2]

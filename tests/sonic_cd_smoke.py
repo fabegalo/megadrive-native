@@ -35,7 +35,8 @@ def main():
         def run(name, frames, recording, mounted=True, audio_start=0):
             inputs = out / 'buttons.input'
             inputs.write_text(recording)
-            command = [str(machine), str(bios), str(out), '--headless', '--frames', str(frames),
+            # Reference frames were recorded with controller port 2 empty.
+            command = [str(machine), str(bios), str(out), '--headless', '--frames', str(frames), '--pad2', 'none',
                        '--state-dir', str(state), '--input-script', str(inputs),
                        '--audio-start-frame', str(audio_start)]
             if mounted: command += ['--disc', str(disc)]

@@ -112,12 +112,12 @@ else is experimental or refused with a reason.
 | Mega-CD / Sega CD Model 1 (`mega-cd-ntsc-u`, `-ntsc-j`, `-pal`) | USA 1.10: BIOS screens, CD Player, backup RAM, CD-DA and Sonic CD USA's first stage validated. Japan 1.00p and Europe 1.00: BIOS menus and backup RAM headless only |
 | Mega-CD Model 2 (`mega-cd2-*`) | **Experimental**: original `CD2 BOOT ROM` images boot to their title screens; only USA 2.00w menus were reached headless. Not presented as working |
 | 32X cartridges (`32x-ntsc-u`) | Mortal Kombat II (Japan, USA) first fight validated, **below original speed** from the package (see below). Other 32X cartridges unqualified; no Japanese/PAL 32X profile |
-| Controllers | Three- and six-button pads on **port 1**, keyboard (configurable) and XInput controller 1 (fixed layout). Physical pads are not certified |
+| Controllers | Three- and six-button pads on **ports 1 and 2**, keyboard (configurable per port) and XInput controllers 1 and 2 (fixed layout). Physical pads are not certified |
 
 Refused with an explanation (not implemented): SVP / Virtua Racing, **Mega-CD + 32X** together,
 CDX/Multi-Mega, Wondermega/X'Eye, LaserActive and modified or byte-swapped BIOS images, J-Cart,
 Game Genie, copy-protection hardware, dumps that need board-specific ROM wiring, SMD and archive
-formats, Master System mode, Pico, Mega-Tech/Mega Play. Not connected: controller port 2,
+formats, Master System mode, Pico, Mega-Tech/Mega Play. Not connected:
 Team Player/4 Way Play multitaps, mouse, light guns (Menacer, Justifier), the Mega-CD backup RAM
 cartridge and CD+G.
 
@@ -153,7 +153,8 @@ physical controllers were **not** checked in this run.
   used x86-64-v3, znver3 tuning and a locally trained PGO profile, which the package does not use.
 - Sonic CD: format the Mega-CD backup RAM once in the BIOS menu (start the BIOS without a disc)
   before playing; expect several *AOT_MISS → Prepare* rounds on a new install.
-- Only controller port 1. XInput controller 1 has a fixed layout; physical controllers are not certified.
+- Two controller ports, no multitap. XInput controllers have a fixed layout and the launcher binds keys for port 1 only
+  (port 2 keys through the CLI's `--keymap P2.…`); physical controllers are not certified.
 - No game is certified complete, and physical-console pixel/audio/timing fidelity is not claimed.
 - Unsigned binaries; no installer and no automatic self-update.
 
@@ -401,13 +402,16 @@ Keyboard: arrows, Z/X/C =
 A/B/C, Enter = Start; with the six-button pad, A/S/D = X/Y/Z and Shift = Mode.
 `--keymap Up=87,A=74` rebinds keys (Windows virtual-key codes) and `--pad 3|6` overrides
 the controller, which is otherwise six-button for 32X and for cartridges whose header
-device field lists `6`. `--profile md-ntsc-j-no-tmss` or `md-pal-no-tmss` selects a
+device field lists `6`. Controller port 2 holds the same kind of pad unless `--pad2 3|6|none`
+says otherwise; its keys are I/J/K/L = Up/Left/Down/Right, B/N/M = A/B/C, P = Start, T/Y/U =
+X/Y/Z and O = Mode, rebound with `--keymap P2.Start=80,...`. Input recordings press port 2 with
+`P2.<button>`. `--profile md-ntsc-j-no-tmss` or `md-pal-no-tmss` selects a
 Japanese or 50 Hz European console. `--profile md-ntsc-u-tmss` (or `md-ntsc-j-tmss`,
 `md-pal-tmss`) with `--tmss path/to/tmss.bin` boots through the console's own 2 KiB TMSS ROM,
 which is hashed into the preparation key and checked again at launch. Its code runs from the
 prepared 68000 table; the routine it copies to RAM is a captured program like any other. The
 path is exercised by `tests/tmss_smoke.py` with a synthetic boot ROM written for the test; no
-original TMSS ROM was available, so the original boot screen is not qualified. XInput controller 1 is supported by the Windows adapter;
+original TMSS ROM was available, so the original boot screen is not qualified. XInput controllers 1 and 2 feed ports 1 and 2 in the Windows adapter (SDL: the first two gamepads);
 physical-device behavior requires separate validation.
 
 ### Cartridge boards and saves

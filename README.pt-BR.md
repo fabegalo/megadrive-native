@@ -112,13 +112,13 @@ experimental ou recusado com um motivo.
 | Mega-CD / Sega CD Model 1 (`mega-cd-ntsc-u`, `-ntsc-j`, `-pal`) | USA 1.10: telas da BIOS, CD Player, backup RAM, CD-DA e a primeira fase de Sonic CD USA validados. Japan 1.00p e Europe 1.00: menus da BIOS e backup RAM apenas sem janela |
 | Mega-CD Model 2 (`mega-cd2-*`) | **Experimental**: imagens originais `CD2 BOOT ROM` iniciam até a tela de título; só os menus da USA 2.00w foram alcançados, sem janela. Não é apresentado como funcional |
 | Cartuchos 32X (`32x-ntsc-u`) | Primeira luta de Mortal Kombat II (Japan, USA) validada, **abaixo da velocidade original** a partir do pacote (veja abaixo). Outros cartuchos 32X não qualificados; sem perfil 32X japonês/PAL |
-| Controles | Controles de três e seis botões na **porta 1**, teclado (configurável) e controle XInput 1 (layout fixo). Controles físicos não são certificados |
+| Controles | Controles de três e seis botões nas **portas 1 e 2**, teclado (configurável por porta) e controles XInput 1 e 2 (layout fixo). Controles físicos não são certificados |
 
 Recusados com explicação (não implementados): SVP / Virtua Racing, **Mega-CD + 32X** juntos,
 CDX/Multi-Mega, Wondermega/X'Eye, LaserActive e imagens de BIOS modificadas ou com bytes
 invertidos, J-Cart, Game Genie, hardware de proteção contra cópia, dumps que exigem fiação de ROM
 específica da placa, formatos SMD e compactados, modo Master System, Pico, Mega-Tech/Mega Play.
-Não conectados: porta de controle 2, multitaps Team Player/4 Way Play, mouse, pistolas de luz
+Não conectados: multitaps Team Player/4 Way Play, mouse, pistolas de luz
 (Menacer, Justifier), o cartucho de backup RAM do Mega-CD e CD+G.
 
 ### Validado com este pacote
@@ -153,7 +153,8 @@ janela da sessão por 1.800 quadros. Som audível e controles físicos **não** 
   código* usou x86-64-v3, ajuste znver3 e um perfil PGO treinado localmente, que o pacote não usa.
 - Sonic CD: formate a backup RAM do Mega-CD uma vez no menu da BIOS (inicie a BIOS sem disco) antes
   de jogar; espere várias rodadas *AOT_MISS → Preparar* numa instalação nova.
-- Só a porta de controle 1. O controle XInput 1 tem layout fixo; controles físicos não são certificados.
+- Duas portas de controle, sem multitap. Os controles XInput têm layout fixo e o launcher associa teclas só à porta 1
+  (teclas da porta 2 pelo `--keymap P2.…` da CLI); controles físicos não são certificados.
 - Nenhum jogo é certificado completo, e não se afirma fidelidade de pixel/áudio/tempo ao console físico.
 - Binários não assinados; sem instalador e sem autoatualização.
 
@@ -368,7 +369,7 @@ Use **suas próprias ROMs originais obtidas legalmente**, em formato bruto `.md`
 
 As pastas podem ser criadas após o clone; os originais não são modificados. Resultados compilados e diagnósticos ficam em `.local/` e outras pastas locais ignoradas.
 
-Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start; com seis botões, **A/S/D** são X/Y/Z e **Shift** é Mode. `--keymap Up=87,A=74` remapeia teclas (códigos virtuais do Windows) e `--pad 3|6` força o controle, que de outro modo é de seis botões no 32X e em cartuchos cujo campo de dispositivos do cabeçalho lista `6`. `--profile md-ntsc-j-no-tmss` ou `md-pal-no-tmss` seleciona console japonês ou europeu de 50 Hz. `--profile md-ntsc-u-tmss` (ou `md-ntsc-j-tmss`, `md-pal-tmss`) com `--tmss caminho/tmss.bin` inicia pela ROM TMSS de 2 KiB do seu console, cujo hash entra na chave de preparação e é conferido de novo ao iniciar; o código dela usa a tabela 68000 preparada e a rotina copiada para a RAM é um programa capturado como qualquer outro. `tests/tmss_smoke.py` exercita esse caminho com uma ROM de boot sintética escrita para o teste; sem uma ROM TMSS original disponível, a tela de boot original não foi qualificada. O adaptador inclui XInput para controle 1, mas seu comportamento com controle físico ainda exige validação.
+Para uma execução delimitada, use as opções `--headless --frames 600`. No modo interativo, feche a janela pelo **X** ou **Alt+F4**; Escape não encerra mais a sessão. **Setas** movem; **Z/X/C** correspondem a A/B/C; **Enter** é Start; com seis botões, **A/S/D** são X/Y/Z e **Shift** é Mode. `--keymap Up=87,A=74` remapeia teclas (códigos virtuais do Windows) e `--pad 3|6` força o controle, que de outro modo é de seis botões no 32X e em cartuchos cujo campo de dispositivos do cabeçalho lista `6`. A porta 2 recebe o mesmo tipo de controle, salvo `--pad2 3|6|none`; suas teclas são I/J/K/L = cima/esquerda/baixo/direita, B/N/M = A/B/C, P = Start, T/Y/U = X/Y/Z e O = Mode, remapeáveis com `--keymap P2.Start=80,...`. Gravações de entrada acionam a porta 2 com `P2.<botão>`. `--profile md-ntsc-j-no-tmss` ou `md-pal-no-tmss` seleciona console japonês ou europeu de 50 Hz. `--profile md-ntsc-u-tmss` (ou `md-ntsc-j-tmss`, `md-pal-tmss`) com `--tmss caminho/tmss.bin` inicia pela ROM TMSS de 2 KiB do seu console, cujo hash entra na chave de preparação e é conferido de novo ao iniciar; o código dela usa a tabela 68000 preparada e a rotina copiada para a RAM é um programa capturado como qualquer outro. `tests/tmss_smoke.py` exercita esse caminho com uma ROM de boot sintética escrita para o teste; sem uma ROM TMSS original disponível, a tela de boot original não foi qualificada. Os controles XInput 1 e 2 alimentam as portas 1 e 2 no adaptador Windows (SDL: os dois primeiros gamepads), mas seu comportamento com controle físico ainda exige validação.
 
 ### Placas de cartucho e saves
 
