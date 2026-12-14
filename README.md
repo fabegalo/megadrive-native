@@ -269,8 +269,10 @@ capture-prepared modules:
   1,076,954,112 master and 935,502,112 slave SH-2 native instructions), with its SH-2 SDRAM
   program seeded from the cartridge's 32X header.
 
-Analysis is bounded and records `complete: false`: disc-loaded and device-computed code still
-stops with AOT_MISS (Sonic CD gameplay still needs captured variants).
+Analysis is bounded and records `complete: false`. A Mega-CD disc's boot programs (IP and SP,
+read from its header) are derived; files loaded through the CDC and device-computed code still
+stop with AOT_MISS (Sonic CD now runs cold to its license screen, but its gameplay still needs
+captured variants).
 
 A full campaign, other commercial titles/BIOS revisions, physical XInput pads and physical-hardware
 pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persistence and

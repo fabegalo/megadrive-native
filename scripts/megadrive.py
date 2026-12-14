@@ -141,6 +141,27 @@ def inspect_disc(path):
     cue_hash=sha(path.read_bytes())
     identity={'cue_sha256':cue_hash,'tracks':[{k:t[k] for k in ('size','sha256')} for t in tracks]}
     return {'path':str(path),'sha256':sha(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()),'cue_sha256':cue_hash,'tracks':tracks}
+def disc_boot_area(disc):
+    """User data of the first data track's boot area (header, IP and SP), or None without a
+    SEGADISCSYSTEM header. Raw MODE1/2352 sectors: 16-byte sync/header, then 2,048 data bytes."""
+    import struct
+    track=pathlib.Path(disc['tracks'][0]['path'])
+    with track.open('rb') as f:
+        first=f.read(2352)
+        if len(first)<2352 or first[:12]!=b'\x00'+b'\xff'*10+b'\x00' or first[15]!=1:return None
+        header=first[16:16+2048]
+        if header[:14]!=b'SEGADISCSYSTEM':return None
+        ip_offset,ip_size=struct.unpack('>2I',header[0x30:0x38]);sp_offset,sp_size=struct.unpack('>2I',header[0x40:0x48])
+        end=max(ip_offset+ip_size,sp_offset+sp_size)
+        if end<=0x200 or end>0x80000:raise ValueError('Mega-CD disc header IP/SP fields are outside the boot area')
+        sectors=-(-end//2048);f.seek(0);raw=f.read(sectors*2352)
+    if len(raw)!=sectors*2352:raise ValueError('Mega-CD disc boot area is truncated')
+    data=b''
+    for n in range(sectors):
+        s=raw[n*2352:(n+1)*2352]
+        if s[:12]!=b'\x00'+b'\xff'*10+b'\x00' or s[15]!=1:raise ValueError('Mega-CD disc boot area is not MODE1 data')
+        data+=s[16:16+2048]
+    return data
 def inspect(path,profile='md-ntsc-u-no-tmss'):
     path=pathlib.Path(path).resolve()
     size=path.stat().st_size
@@ -265,7 +286,10 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
         p=directory/name
         if p.exists():native_ops[name]=(p.read_bytes(),p.stat().st_mtime_ns)
     if firmware:(directory/'firmware.json').write_text(json.dumps(firmware,indent=2))
-    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])+([tmss['path']] if tmss else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
+    # Mega-CD: the disc's boot area (header, IP, SP) is a cold-analysis input of the 68000 compiler.
+    boot=disc_boot_area(disc) if disc and profile in MEGA_CD else None
+    if boot:(directory/'disc-boot.bin').write_bytes(boot)
+    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])+([tmss['path']] if tmss else [])+([directory/'disc-boot.bin'] if boot else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
     for name,args in generators:
         f=directory/name;old=f.read_bytes() if f.exists() else None;stamp=f.stat().st_mtime_ns if f.exists() else None
         run(args)
@@ -349,6 +373,7 @@ def main():
     if a.input_script:args+=['--input-script',a.input_script.resolve()]
     if a.audio_start_frame:args+=['--audio-start-frame',str(a.audio_start_frame)]
     if a.pad!='auto':args+=['--pad',a.pad]
+    if a.pad2!='auto':args+=['--pad2',a.pad2]
     if a.keymap:args+=['--keymap',a.keymap]
     if a.headless:args+=['--headless']
     if a.frames:args+=['--frames',str(a.frames)]
@@ -361,4 +386,3 @@ def main():
 if __name__=='__main__':
     try:sys.exit(main())
     except (ValueError,OSError,subprocess.SubprocessError) as e:print('Blocked:',e,file=sys.stderr);sys.exit(1)
-    if a.pad2!='auto':args+=['--pad2',a.pad2]

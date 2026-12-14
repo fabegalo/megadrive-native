@@ -256,8 +256,10 @@ quadros com os mesmos hashes de inicialização e contagens acima, incluindo pro
 programa, Word RAM e Z80; Mortal Kombat II 32X em 3.000 quadros (32.336.835 instruções nativas
 do 68000, 22.797.474 do Z80, 1.076.954.112 do SH-2 mestre e 935.502.112 do escravo), com o
 programa SH-2 na SDRAM derivado do cabeçalho 32X do cartucho. A análise é limitada e registra
-`complete: false`: código carregado do disco ou calculado por dispositivos ainda para com
-AOT_MISS (a jogabilidade do Sonic CD ainda exige variantes capturadas).
+`complete: false`. Os programas de boot de um disco Mega-CD (IP e SP, lidos do cabeçalho) são
+derivados; arquivos carregados pelo CDC e código calculado por dispositivos ainda param com
+AOT_MISS (o Sonic CD agora roda a frio até a tela de licença, mas sua jogabilidade ainda exige
+variantes capturadas).
 
 **Sonic CD USA** iniciou pela mesma BIOS e pelo carregador CDD/CDC original,
 exibiu título, abertura em vídeo e Palmtree Panic. A regressão da primeira fase

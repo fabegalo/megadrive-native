@@ -112,6 +112,26 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(pipeline.inspect_disc(cue)['sha256'],changed['sha256'])
             (d/'outside.bin').write_bytes(bytes(2352));cue.write_text('FILE "../outside.bin" BINARY\n')
             with self.assertRaisesRegex(ValueError,'escapes'):pipeline.inspect_disc(cue)
+    def test_mega_cd_disc_boot_area(self):
+        # Raw MODE1/2352 sectors; the header's IP ends at $1000 and SP spans $1000-$1800 (3 sectors).
+        def sector(data):return b'\x00'+b'\xff'*10+b'\x00'+bytes(3)+b'\x01'+data+bytes(288)
+        user=bytearray(4*2048);user[:14]=b'SEGADISCSYSTEM'
+        user[0x30:0x38]=(0x800).to_bytes(4,'big')+(0x800).to_bytes(4,'big');user[0x40:0x48]=(0x1000).to_bytes(4,'big')+(0x800).to_bytes(4,'big')
+        user[0x200:0x204]=bytes.fromhex('4e714e75');user[0x1000:0x1004]=b'MAIN'
+        with tempfile.TemporaryDirectory() as tmp:
+            track=pathlib.Path(tmp)/'data.bin'
+            def disc(data):
+                track.write_bytes(b''.join(sector(bytes(data[i:i+2048])) for i in range(0,len(data),2048)))
+                return {'tracks':[{'path':str(track)}]}
+            boot=pipeline.disc_boot_area(disc(user))
+            self.assertEqual(boot,bytes(user[:3*2048]))
+            self.assertEqual(boot[0x200:0x204],bytes.fromhex('4e714e75'))
+            self.assertIsNone(pipeline.disc_boot_area(disc(bytes(4*2048))))  # no SEGADISCSYSTEM: nothing seeded
+            track.write_bytes(bytes(2352));self.assertIsNone(pipeline.disc_boot_area({'tracks':[{'path':str(track)}]}))  # audio track
+            bad=bytearray(user);bad[0x44:0x48]=(0x100000).to_bytes(4,'big')
+            with self.assertRaisesRegex(ValueError,'outside the boot area'):pipeline.disc_boot_area(disc(bad))
+            short=disc(user[:2*2048])
+            with self.assertRaisesRegex(ValueError,'truncated'):pipeline.disc_boot_area(short)
     def test_word_ram_page_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             d=pathlib.Path(tmp);b=bytes(65536)

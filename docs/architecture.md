@@ -97,8 +97,17 @@ and the `$900000` window through the `$A15104` bank written on that path (provid
 `$3D4`, SDRAM destination `$3D8`, length `$3DC`): the region the original boot sequence copies
 before starting both SH-2s. This is a static reading of the header contract rather than an SH-2
 probe run of the boot ROMs; the pages bind addresses to expected opcodes exactly like captured
-SDRAM pages, so any other content still stops with AOT_MISS. Disc-loaded code (CDC/DMA from
-CD-ROM sectors), SH-2 code written later by SH-2 programs, code whose source depends on device
+SDRAM pages, so any other content still stops with AOT_MISS.
+
+Mega-CD discs are read the same way: the CLI extracts the boot area (MODE1 user data from sector
+0 through the end of the header's IP and SP fields) from the hashed first track and passes it to
+mdn-codegen. The BIOS copies the Initial Program from disc offset `$200` through the end of the IP
+field (`$30`/`$34`) to main RAM at `$FF0000` and the System Program (`$40`/`$44`) to program RAM at
+`$6000`; both become guarded candidates, and probe paths start from `$FF0000`, routine entries
+and the SP module's offset table (long at `$18`) over the BIOS sub program derived above. Sonic CD
+USA then runs cold through its IP license screen until the SP's first file (`SPX___.BIN` at
+`$B800`) executes at frame 996, instead of stopping at `$FF0000` at frame 585. Files loaded
+through the CDC, SH-2 code written later by SH-2 programs, code whose source depends on device
 data, and cell/dot-mapped Word RAM are not derived; they still require captured variants.
 
 `prepare --cold` (`key.cold`) ignores captured variants entirely, proving that a preparation

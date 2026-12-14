@@ -92,8 +92,17 @@ int main(int argc, char **argv) {
         ((profile.starts_with("mega-cd") || profile == "32x-ntsc-u") && board == "realtec") ||
         (profile.starts_with("mega-cd") && board != "none"))
       throw std::runtime_error("invalid cartridge board descriptor");
-    std::vector<unsigned char> vectors, tmss;
+    std::vector<unsigned char> vectors, tmss, discBoot;
     std::string tmssSha256;
+    if (profile.starts_with("mega-cd") && argc == 7) {
+      // The disc's boot area (user data from sector 0), extracted by the CLI from the hashed disc.
+      std::ifstream input(std::filesystem::u8path(argv[6]), std::ios::binary);
+      discBoot.assign(std::istreambuf_iterator<char>(input), {});
+      if (discBoot.size() < 0x800 || discBoot.size() > 0x80000 || discBoot.size() % 2048 ||
+          !std::equal(discBoot.begin(), discBoot.begin() + 14, "SEGADISCSYSTEM"))
+        throw std::runtime_error("Mega-CD disc boot area must hold a SEGADISCSYSTEM header");
+    } else if (argc > 6 && profile.starts_with("mega-cd"))
+      throw std::runtime_error("unexpected Mega-CD preparation input");
     if (tmssProfile) {
       if (argc != 7)
         throw std::runtime_error("TMSS profiles require the console's original TMSS ROM");
@@ -201,6 +210,8 @@ int main(int argc, char **argv) {
               analysis.run(cpu, a, -1, 20'000, 4);
         }
         analysis.seed(ares::LinearWram, std::vector<short>(262144, -1));
+        if (!discBoot.empty())
+          ares::discBootPrograms(analysis, discBoot, longAt(0));
       }
     }
     for (auto &image : mdn::z80SelfWritten(analysis.z80Images, analysis.steps))
@@ -230,6 +241,7 @@ int main(int argc, char **argv) {
           << ",\"z80_images\":" << analysis.z80Images.size()
           << ",\"program_ram_images\":" << analysis.pramImages.size()
           << ",\"word_ram_images\":" << analysis.wramImages.size()
+          << ",\"disc_boot_words\":" << analysis.boundWords
           << ",\"limitation\":\"Constant ROM/BIOS-derived paths only; disc, device-computed, "
              "interrupt-driven and other indirect sources are not proven complete.\"}\n";
       std::cout << "static analysis: " << analysis.paths << " paths, " << analysis.steps << " steps, "

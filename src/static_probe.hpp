@@ -199,6 +199,15 @@ struct StaticAnalysis {
       }
     return progress;
   }
+  // Contract images (a disc's boot programs): each known aligned word becomes a guarded candidate
+  // at its physical offset (space 0 main RAM, 1 program RAM), exactly like a written word.
+  std::uint64_t boundWords = 0;
+  void bind(std::uint64_t space, const std::vector<short> &image) {
+    for (unsigned i = 0; i + 1 < image.size(); i += 2)
+      if (image[i] >= 0 && image[i + 1] >= 0 && candidates.size() < candidateBudget &&
+          candidates.insert((space << 20 | i) << 16 | unsigned(image[i] << 8 | image[i + 1])).second)
+        ++boundWords;
+  }
   // Alternative successor of a branch on an unknown value, explored after the current path.
   struct Fork {
     std::array<M68000::Registers, 3> r;
@@ -368,4 +377,80 @@ template <class Word> std::set<unsigned> entries(unsigned from, unsigned to, Wor
       out.insert(at + 2);
   }
   return out;
+}
+
+// Mega-CD disc boot contract, read from the header in the disc's first sector instead of running
+// the BIOS loader: the BIOS copies the Initial Program (disc offset $200 through the end of the
+// header's IP field at $30/$34) to main RAM at $FF0000 and starts the main CPU there, and copies
+// the System Program (header SP field at $40/$44) to program RAM at $6000, entering it through
+// the offsets listed by its module header (long at $18, words until zero). The images bind each
+// address to the disc's own opcode word; anything else found there still stops with AOT_MISS.
+// Paths then start from those entries, so programs the IP/SP derive from constant data follow.
+inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigned char> &boot,
+                             unsigned mainStack) {
+  auto be32 = [&](unsigned a) {
+    return unsigned(boot[a] << 24 | boot[a + 1] << 16 | boot[a + 2] << 8 | boot[a + 3]);
+  };
+  const std::uint64_t ipOffset = be32(0x30), ipSize = be32(0x34), spOffset = be32(0x40),
+                      spSize = be32(0x44), ipEnd = ipOffset + ipSize;
+  if (ipEnd <= 0x200 || ipEnd > boot.size() || ipEnd - 0x200 > 0x10000 || spOffset < 0x200 ||
+      spSize < 0x40 || spSize > 0x80000 - 0x6000 || spOffset + spSize > boot.size())
+    throw std::runtime_error("Mega-CD disc header IP/SP fields exceed the boot area");
+  std::vector<short> ip(65536, -1), sp(524288, -1);
+  for (unsigned i = 0x200; i < ipEnd; ++i)
+    ip[i - 0x200] = boot[i];
+  for (unsigned i = 0; i < spSize; ++i)
+    sp[0x6000 + i] = boot[spOffset + i];
+  analysis.bind(0, ip);
+  analysis.bind(1, sp);
+
+  // Main CPU: the IP entry and routine entries inside it, with the BIOS reset stack.
+  const unsigned ipBase = 0xff0000, ipLength = unsigned(ipEnd - 0x200);
+  auto ipWord = [&](unsigned a) {
+    unsigned i = a - ipBase;
+    return a >= ipBase && i + 1 < ipLength ? unsigned(ip[i] << 8 | ip[i + 1]) : 0u;
+  };
+  analysis.seed(LinearRam, ip);
+  analysis.interruptBudget = 1200;
+  analysis.run(Cpu::MegaCDMain, ipBase, mainStack, 2'000'000, 64);
+  analysis.interruptBudget = 0;
+  for (auto a : entries(ipBase, ipBase + ipLength, ipWord))
+    if (!(a & 1) && a >= ipBase && a - ipBase + 1 < ipLength)
+      analysis.run(Cpu::MegaCDMain, a, -1, 20'000, 4);
+  analysis.seed(LinearRam, std::vector<short>(65536, -1));
+
+  // Sub CPU: the SP over the BIOS sub program the main CPU's constant paths installed (the image
+  // with most known bytes below $6000), so BIOS calls from the SP stay known where possible.
+  std::vector<short> pram = sp;
+  const std::vector<short> *bios = nullptr;
+  std::size_t best = 0;
+  for (auto &image : analysis.pramImages) {
+    std::size_t count = std::count_if(image.begin(), image.begin() + 0x6000, [](short v) { return v >= 0; });
+    if (count > best)
+      best = count, bios = &image;
+  }
+  if (bios)
+    std::copy(bios->begin(), bios->begin() + 0x6000, pram.begin());
+  auto spWord = [&](unsigned a) {
+    return a + 1 < 0x6000 + spSize && a >= 0x6000 ? unsigned(sp[a] << 8 | sp[a + 1]) : 0u;
+  };
+  std::set<unsigned> subEntries = entries(0x6000, unsigned(0x6000 + spSize), spWord);
+  const unsigned table = 0x6000 + (spWord(0x6018) << 16 | spWord(0x601a));
+  std::vector<unsigned> calls;
+  for (unsigned n = 0; n < 16 && table + 2 * n + 1 < 0x6000 + spSize; ++n) {
+    unsigned offset = spWord(table + 2 * n);
+    if (!offset)
+      break;
+    calls.push_back(table + offset);
+  }
+  analysis.seed(LinearPram, pram);
+  analysis.interruptBudget = 1200;
+  for (auto a : calls)
+    if (!(a & 1) && a >= 0x6000 && a + 1 < 0x6000 + spSize)
+      analysis.run(Cpu::MegaCDSub, a, 0x5ffc, 2'000'000, 64);
+  analysis.interruptBudget = 0;
+  for (auto a : subEntries)
+    if (!(a & 1) && a >= 0x6000 && a + 1 < 0x6000 + spSize)
+      analysis.run(Cpu::MegaCDSub, a, -1, 20'000, 4);
+  analysis.seed(LinearPram, std::vector<short>(524288, -1));
 }
