@@ -135,7 +135,7 @@ janela da sessão por 1.800 quadros. Som audível e controles físicos **não** 
 | Sega CD (U) Model 1 1.10 | `mega-cd-ntsc-u` | Preparação a frio 43 s; regressão da BIOS (boot, menus, CD Player com o disco Sonic CD, formatação e recarga da backup RAM em outro processo) aprovada sem janela a 66–90 fps |
 | Mega CD (J) Model 1 1.00p | `mega-cd-ntsc-j` | Preparação a frio 46 s; regressão da BIOS aprovada sem janela a 74–91 fps |
 | Mega CD (E) Model 1 1.00 | `mega-cd-pal` | Preparação a frio 38 s; regressão da BIOS aprovada sem janela a 66–67 fps (PAL roda a 50) |
-| Sonic CD (USA) na USA 1.10 | `mega-cd-ntsc-u` | **Só a preparação a frio para** com AOT_MISS no quadro 585 (programa carregado do disco em 0xFF0000). Depois de formatar a backup RAM pelo menu da BIOS, 7 rodadas de jogar e preparar pelas rotas de título, ocioso e primeira fase registraram 13 programas de RAM; a regressão então passou: CD-DA no título, quadros da primeira fase idênticos à referência, entrada alterou vídeo e áudio. Com a backup RAM não formatada o jogo segue outra rota (mais 9 rodadas observadas) |
+| Sonic CD (USA) na USA 1.10 | `mega-cd-ntsc-u` | **A preparação a frio** chega à segunda sobreposição de código do 68000 principal e para em `$FF2000` (quadro 1.246 sem input ou 996 com Start no quadro 500, porta 2 vazia). Os testes anteriores de CD-DA no título e de controle, imagem e áudio na primeira fase usaram variantes de RAM capturadas. A jogabilidade ainda depende delas. |
 | Mortal Kombat II (Japan, USA) | `32x-ntsc-u` | Preparação a frio 108 s; regressão de 3.000 quadros parada e com movimento/ataque aprovada com os hashes de referência, sem parada AOT; **35–55 fps sem janela e 35 fps em janela: abaixo dos 60 fps originais** com a preparação portátil do pacote |
 
 ### Limitações conhecidas
@@ -143,7 +143,7 @@ janela da sessão por 1.800 quadros. Som audível e controles físicos **não** 
 - Sessões interativas só estão qualificadas no Windows. Pacotes Linux e macOS levam um adaptador SDL 3 que o CI
   compila e executa só sem janela; não são publicados até uma sessão ser validada nesses sistemas.
 - Preparar um jogo exige o Microsoft C++ Build Tools com Clang (não redistribuível).
-- A preparação estática a frio não é completa para todo programa. Código carregado do disco ou
+- A preparação estática a frio não é completa para todo programa. Parte do código carregado do disco ou
   calculado por dispositivos (overlays da jogabilidade de Sonic CD, por exemplo) ainda para com
   **AOT_MISS** (código 3) em vez de ser interpretado; a parada registra esse programa de RAM em
   `discovery/` e *Preparar* de novo o inclui. Cada rodada recompila a máquina nativa. Nada é
@@ -256,10 +256,10 @@ quadros com os mesmos hashes de inicialização e contagens acima, incluindo pro
 programa, Word RAM e Z80; Mortal Kombat II 32X em 3.000 quadros (32.336.835 instruções nativas
 do 68000, 22.797.474 do Z80, 1.076.954.112 do SH-2 mestre e 935.502.112 do escravo), com o
 programa SH-2 na SDRAM derivado do cabeçalho 32X do cartucho. A análise é limitada e registra
-`complete: false`. Os programas de boot de um disco Mega-CD (IP e SP, lidos do cabeçalho) são
-derivados; arquivos carregados pelo CDC e código calculado por dispositivos ainda param com
-AOT_MISS (o Sonic CD agora roda a frio até a tela de licença, mas sua jogabilidade ainda exige
-variantes capturadas).
+`complete: false`. Ela deriva os programas de boot IP e SP do Mega-CD, acompanha leituras
+MODE1 pelo CDC até a Program RAM e segue uma transferência da Word RAM linear ao 68000
+principal. Cargas posteriores e programas dependentes de dispositivos ainda podem parar com
+`AOT_MISS`. Sonic CD USA chega à carga de `MDINIT.MMD` com a BIOS USA 1.10.
 
 **Sonic CD USA** iniciou pela mesma BIOS e pelo carregador CDD/CDC original,
 exibiu título, abertura em vídeo e Palmtree Panic. A regressão da primeira fase

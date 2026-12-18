@@ -104,11 +104,31 @@ Mega-CD discs are read the same way: the CLI extracts the boot area (MODE1 user 
 mdn-codegen. The BIOS copies the Initial Program from disc offset `$200` through the end of the IP
 field (`$30`/`$34`) to main RAM at `$FF0000` and the System Program (`$40`/`$44`) to program RAM at
 `$6000`; both become guarded candidates, and probe paths start from `$FF0000`, routine entries
-and the SP module's offset table (long at `$18`) over the BIOS sub program derived above. Sonic CD
-USA then runs cold through its IP license screen until the SP's first file (`SPX___.BIN` at
-`$B800`) executes at frame 996, instead of stopping at `$FF0000` at frame 585. Files loaded
-through the CDC, SH-2 code written later by SH-2 programs, code whose source depends on device
-data, and cell/dot-mapped Word RAM are not derived; they still require captured variants.
+and the SP module's offset table (long at `$18`) over the BIOS sub program derived above.
+
+For a separate first MODE1/2352 track starting at INDEX 01 sector zero, the offline probes
+follow SP initialization, main and interrupt callbacks. They summarize the successful BIOS
+ROMREADN / CDCSTAT / CDCREAD / CDCTRN / CDCACK sequence for sub-CPU host reads. The SP's
+own instructions resolve directory records, sector counts and buffers. Each transfer checks
+the track bounds, BCD header, 2,048-byte payload and four-byte header destination. Only a
+control transfer into known Program RAM promotes the contiguous loaded range from that entry.
+The mounted raw sectors used by this analysis are checked against compiled SHA-256 digests.
+The existing physical address and opcode guards still apply at instruction dispatch.
+
+A unique IP command after DMNA can feed the sub-CPU mailbox in the analysis. With confirmed
+2 Mbit mode and sub ownership, CDCTRN can then target linear Word RAM. After RET, the requesting
+IP paths run over the returned bytes to derive relocated main RAM code. This covers one
+handoff, not arbitrary mailbox sequences, DMA, split banks, cell/dot mappings or device-driven
+overlays. Unsupported execution still stops with AOT_MISS. The probes are bounded to two
+million additional steps and 512 distinct sectors within the shared analysis budget.
+
+On Sonic CD USA with USA 1.10, the SP copies nine sectors starting at LBA 10237 to Program
+RAM `$B800` (17,408 file bytes plus 1,024 padding bytes). The sub CPU addresses this directly
+in physical bank 0 and enters at `+$800` (`$C000`). The main CPU's bank selector applies only
+to its own Program RAM window. The next two sectors at LBA 10235 reach Word RAM, from which
+the IP copies the module at offset `$100` to `$FF0000`. These addresses and names are diagnostic
+observations. The next module, `MDINIT.MMD` (LBA 10130, 7,514 bytes), requires another mailbox
+exchange and Word RAM transfer. Its payload at `+$100` matches the main CPU miss at `$FF2000`.
 
 `prepare --cold` (`key.cold`) ignores captured variants entirely, proving that a preparation
 needs no earlier session. `tests/cold_aot_synthetic.py` covers a ROM-to-RAM routine copy, a Z80

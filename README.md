@@ -136,7 +136,7 @@ physical controllers were **not** checked in this run.
 | Sega CD (U) Model 1 1.10 | `mega-cd-ntsc-u` | Cold preparation 43 s; BIOS regression (boot, menus, CD Player with the Sonic CD disc, backup RAM format and reload in a new process) passed headless at 66–90 fps |
 | Mega CD (J) Model 1 1.00p | `mega-cd-ntsc-j` | Cold preparation 46 s; BIOS regression passed headless at 74–91 fps |
 | Mega CD (E) Model 1 1.00 | `mega-cd-pal` | Cold preparation 38 s; BIOS regression passed headless at 66–67 fps (PAL runs at 50) |
-| Sonic CD (USA) on USA 1.10 | `mega-cd-ntsc-u` | **Cold preparation alone stops** with AOT_MISS at frame 585 (disc-loaded program at 0xFF0000). After formatting the backup RAM through the BIOS menu, 7 play-then-prepare rounds over the title, idle and first-stage routes recorded 13 RAM programs; the regression then passed: title CD-DA, first-stage frames identical to the reference, input changed video and audio. With unformatted backup RAM the game takes another route (9 more rounds observed) |
+| Sonic CD (USA) on USA 1.10 | `mega-cd-ntsc-u` | **Cold preparation** reaches the second main CPU overlay and stops at `$FF2000` (frame 1,246 without input or 996 with Start at frame 500, port 2 empty). The earlier title CD-DA and first-stage input/video/audio checks used captured RAM variants. Gameplay still requires those variants. |
 | Mortal Kombat II (Japan, USA) | `32x-ntsc-u` | Cold preparation 108 s; 3,000-frame idle and move/attack regression passed with the reference hashes, no AOT stop; **35–55 fps headless and 35 fps windowed: below the original 60 fps** with the package's portable preparation |
 
 ### Known limitations
@@ -144,8 +144,8 @@ physical controllers were **not** checked in this run.
 - Interactive sessions are qualified only on Windows. Linux and macOS packages carry an SDL 3 adapter that CI
   builds and runs headless only; they are not published until a session is validated there.
 - Preparing a game needs the Microsoft C++ Build Tools with Clang (not redistributable).
-- Cold static preparation is not complete for every program. Disc-loaded and device-computed
-  code (Sonic CD gameplay overlays, for example) still stops with **AOT_MISS** (exit 3) instead
+- Cold static preparation is not complete for every program. Some disc-loaded and device-computed
+  programs (Sonic CD gameplay overlays, for example) still stop with **AOT_MISS** (exit 3) instead
   of being interpreted; the stop records that RAM program in `discovery/` and *Prepare* again
   includes it. Each such round recompiles the native machine. Nothing is compiled while a game runs.
 - 32X runs below original speed with the package's portable preparation (Mortal Kombat II:
@@ -269,10 +269,10 @@ capture-prepared modules:
   1,076,954,112 master and 935,502,112 slave SH-2 native instructions), with its SH-2 SDRAM
   program seeded from the cartridge's 32X header.
 
-Analysis is bounded and records `complete: false`. A Mega-CD disc's boot programs (IP and SP,
-read from its header) are derived; files loaded through the CDC and device-computed code still
-stop with AOT_MISS (Sonic CD now runs cold to its license screen, but its gameplay still needs
-captured variants).
+Analysis is bounded and records `complete: false`. It derives Mega-CD IP and SP boot
+programs, follows MODE1 CDC reads into Program RAM and tracks one linear Word RAM handoff
+to the main CPU. Later transfers and device-dependent programs can still stop with
+`AOT_MISS`. Sonic CD USA reaches the load of `MDINIT.MMD` with USA 1.10.
 
 A full campaign, other commercial titles/BIOS revisions, physical XInput pads and physical-hardware
 pixel/audio/timing conformance are not certified. Cartridge SRAM/EEPROM persistence and
