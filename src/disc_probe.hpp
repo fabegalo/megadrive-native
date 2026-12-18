@@ -10,6 +10,8 @@ struct DiscProbe {
   // Track provenance per byte so writes, including partial overlaps, kill it.
   std::vector<int> source = std::vector<int>(0x80000, -1);
   std::map<unsigned, std::string> hashes;
+  std::vector<short> handover;
+  bool granted = false, wordWritten = false;
 
   DiscProbe(StaticAnalysis &a, const std::filesystem::path &path)
       : analysis(a), track(path, std::ios::binary | std::ios::ate) {
@@ -77,9 +79,13 @@ struct DiscProbe {
         return false;
       phase = Ready;
       break;
-    case 0x8c: // CDCTRN, linear Program RAM only
-      if (phase != Ready || ((a | b) & 1) || a > 0x80000 - 2048 || b > 0x80000 - 4 ||
+    case 0x8c: { // CDCTRN, linear Program RAM or sub-owned 2 Mbit Word RAM
+      bool word = a >= 0x80000;
+      unsigned limit = word ? 0xc0000 : 0x80000;
+      if (phase != Ready || ((a | b) & 1) || a > limit - 2048 || b > 0x80000 - 4 ||
           (a < b + 4 && b < a + 2048))
+        return false;
+      if (word && (!granted || !std::all_of(p.begin(), p.end(), [](auto &q) { return q->wordControl == 2; })))
         return false;
       for (auto &q : p) {
         for (unsigned i = 0; i < 2048; ++i)
@@ -89,12 +95,16 @@ struct DiscProbe {
         q->r.a[0] = a + 2048;
         q->r.a[1] = b + 4;
       }
-      for (unsigned i = 0; i < 2048; ++i)
-        source[a + i] = int(next * 2048 + i);
+      if (word)
+        wordWritten = true;
+      else
+        for (unsigned i = 0; i < 2048; ++i)
+          source[a + i] = int(next * 2048 + i);
       std::fill_n(source.begin() + b, 4, -1);
       ++transferred;
       phase = Copied;
       break;
+    }
     case 0x8d: // CDCACK
       if (phase != Copied)
         return false;
@@ -137,6 +147,7 @@ struct DiscProbe {
       q->restore();
       q->cpu = Cpu::MegaCDSub;
       q->power();
+      q->discPath = true;
       for (unsigned i = 0; i < 8; ++i)
         q->r.d[i] = (u32)q->unknown(i), q->r.a[i] = (u32)q->unknown(8 + i);
       q->r.a[7] = 0x5ffc;
@@ -201,8 +212,21 @@ struct DiscProbe {
           q->begin(pc + 2);
         continue;
       }
-      if (source[pc] >= 0 && source[pc + 1] == source[pc] + 1)
+      if (source[pc] >= 0 && source[pc + 1] == source[pc] + 1) {
         enter(pc);
+        // Only a unique command following a main DMNA write, with split
+        // mode explicitly cleared by SP_INIT, can authorize this handoff.
+        if (!granted && analysis.requests.size() == 1 &&
+            std::all_of(p.begin(), p.end(), [](auto &q) {
+              return q->wordControl >= 0 && !(q->wordControl & 4);
+            })) {
+          granted = true;
+          for (auto &q : p) {
+            q->ipCommand = analysis.requests.begin()->first;
+            q->wordControl = 2;
+          }
+        }
+      }
       for (auto &q : p) {
         q->r.ird = q->r.ir;
         q->instructionTable[q->r.ird]();
@@ -210,7 +234,17 @@ struct DiscProbe {
           if (i >= LinearPram && i < LinearWram)
             source[i - LinearPram] = -1;
       }
+      if (wordWritten && std::all_of(p.begin(), p.end(), [](auto &q) {
+            return q->wordControl >= 0 && (q->wordControl & 5) == 1;
+          })) {
+        handover.assign(262144, -1);
+        for (unsigned i = 0; i < handover.size(); ++i)
+          if (analysis.known(LinearWram + i))
+            handover[i] = p[0]->mem[LinearWram + i];
+        break;
+      }
     }
+    std::cout << "CDC requests=" << analysis.requests.size() << " handover=" << handover.size() << "\n";
     std::cout << "CDC analysis stopped at " << std::hex << pc << " D0=" << unsigned(p[0]->r.d[0])
               << std::dec << " after " << transferred << " sectors\n";
     for (auto &q : p)

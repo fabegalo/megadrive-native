@@ -24,6 +24,9 @@ struct Probe : M68000 {
   std::vector<unsigned> dirty, log;
   int pramBank = -1;  // main CPU's $A12003 bank bits as written on this path
   unsigned romBank = 0;  // 32X $A15104 bank of the $900000 window (provider power value 0)
+  // Offline IP/SP mailbox facts. A fork cannot inherit a grant by accident.
+  int ipCommand = -1, wordControl = -1;
+  bool ipGrant = false, discPath = false;
   int cdcMode = -1;
   bool cdcReady = false;
   bool ioRead = false, control = false;
@@ -45,6 +48,8 @@ struct Probe : M68000 {
       mem[i] = base[i], dirtyMark[i] = 0;
     dirty.clear();
     pramBank = -1, romBank = 0;
+    ipCommand = wordControl = -1;
+    ipGrant = discPath = false;
     cdcMode = -1;
     cdcReady = false;
   }
@@ -94,6 +99,12 @@ struct Probe : M68000 {
     unsigned v = (unsigned char)unknown(a * 7 + ++ioCount);
     if (cpu == Cpu::MegaCDMain && (a & 0xffffff) == 0xa12003 && pramBank >= 0)
       v = (v & 0x3f) | (unsigned)pramBank << 6;
+    if (discPath && cpu == Cpu::MegaCDSub) {
+      if (ipCommand >= 0 && ((a & 0xfffffe) == 0xff8010))
+        return a & 1 ? ipCommand & 255 : ipCommand >> 8;
+      if ((a & 0xffffff) == 0xff8003 && wordControl >= 0)
+        return (v & ~7u) | wordControl;
+    }
     if (cdcReady && (a & 0xffffff) == 0xff8004)
       v |= 0x40;
     return v;
@@ -114,6 +125,10 @@ struct Probe : M68000 {
       return;
     }
     a &= 0xffffff;
+    if (cpu == Cpu::MegaCDMain && a == 0xa12003)
+      ipGrant = (v & 2) != 0;
+    if (discPath && cpu == Cpu::MegaCDSub && a == 0xff8003)
+      wordControl = v & 7;
     if (cpu == Cpu::MegaCDSub && a == 0xff8004)
       cdcMode = v & 7;
     if (cpu == Cpu::MegaCDMain && a == 0xa12003)
@@ -128,6 +143,8 @@ struct Probe : M68000 {
   }
   void write(n1 upper, n1 lower, n24 address, n16 data) override {
     unsigned a = address & ~1u;
+    if (cpu == Cpu::MegaCDMain && a == 0xa12010 && upper && lower && ipGrant)
+      ipCommand = data;
     if (upper)
       store(a, data >> 8 & 0xff);
     if (lower)
@@ -209,6 +226,8 @@ struct StaticAnalysis {
   }
   // Contract images (a disc's boot programs): each known aligned word becomes a guarded candidate
   // at its physical offset (space 0 main RAM, 1 program RAM), exactly like a written word.
+  bool collectCommands = false;
+  std::map<unsigned, std::set<unsigned>> requests;
   unsigned cdcEntries = 0, cdcSectors = 0;
   std::map<unsigned, std::string> discHashes;
   std::uint64_t boundWords = 0;
@@ -280,12 +299,17 @@ struct StaticAnalysis {
       for (auto &q : p) {
         q->log.clear();
         q->ioRead = q->control = false;
+        if (collectCommands)
+          q->ipCommand = -1;
         if (q->r.stop)
           continue;
         q->r.ird = q->r.ir;
         q->instructionTable[q->r.ird]();
         control |= q->control;
       }
+      if (collectCommands && p[0]->ipCommand > 0 && p[0]->ipCommand == p[1]->ipCommand &&
+          p[0]->ipCommand == p[2]->ipCommand)
+        requests[p[0]->ipCommand].insert(pc);
       ++step, ++steps;
       if (p[0]->r.stop != p[1]->r.stop || p[0]->r.stop != p[2]->r.stop)
         break;
@@ -422,6 +446,7 @@ inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigne
     unsigned i = a - ipBase;
     return a >= ipBase && i + 1 < ipLength ? unsigned(ip[i] << 8 | ip[i + 1]) : 0u;
   };
+  analysis.collectCommands = !track.empty();
   analysis.seed(LinearRam, ip);
   analysis.interruptBudget = 1200;
   analysis.run(Cpu::MegaCDMain, ipBase, mainStack, 2'000'000, 64);
@@ -429,6 +454,7 @@ inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigne
   for (auto a : entries(ipBase, ipBase + ipLength, ipWord))
     if (!(a & 1) && a >= ipBase && a - ipBase + 1 < ipLength)
       analysis.run(Cpu::MegaCDMain, a, -1, 20'000, 4);
+  analysis.collectCommands = false;
   analysis.seed(LinearRam, std::vector<short>(65536, -1));
 
   // Sub CPU: the SP over the BIOS sub program the main CPU's constant paths installed (the image
@@ -471,6 +497,16 @@ inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigne
     DiscProbe disc(analysis, track);
     disc.run(calls[0], calls[1], calls[2]);
     analysis.cdcSectors = disc.transferred;
+    if (!disc.handover.empty()) {
+      // Replay only the requesting IP paths. The IP itself interprets the
+      // module header, including the source displacement and DBRA count.
+      analysis.seed(LinearWram, disc.handover);
+      analysis.seed(LinearRam, ip);
+      for (auto start : analysis.requests.begin()->second)
+        analysis.run(Cpu::MegaCDMain, start, mainStack, 100'000, 4);
+      analysis.seed(LinearRam, std::vector<short>(65536, -1));
+      analysis.seed(LinearWram, std::vector<short>(262144, -1));
+    }
     if (analysis.cdcEntries)
       analysis.discHashes = std::move(disc.hashes);
   }
