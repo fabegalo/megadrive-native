@@ -24,6 +24,8 @@ struct Probe : M68000 {
   std::vector<unsigned> dirty, log;
   int pramBank = -1;  // main CPU's $A12003 bank bits as written on this path
   unsigned romBank = 0;  // 32X $A15104 bank of the $900000 window (provider power value 0)
+  int cdcMode = -1;
+  bool cdcReady = false;
   bool ioRead = false, control = false;
 
   unsigned lane = 0;  // unknown values: lane 0 all zero bits, lane 1 all one bits, lane 2 random
@@ -43,6 +45,8 @@ struct Probe : M68000 {
       mem[i] = base[i], dirtyMark[i] = 0;
     dirty.clear();
     pramBank = -1, romBank = 0;
+    cdcMode = -1;
+    cdcReady = false;
   }
   // Linear index of a writable byte, or -1 for ROM/device/unmapped addresses.
   int linear(unsigned a) const {
@@ -90,6 +94,8 @@ struct Probe : M68000 {
     unsigned v = (unsigned char)unknown(a * 7 + ++ioCount);
     if (cpu == Cpu::MegaCDMain && (a & 0xffffff) == 0xa12003 && pramBank >= 0)
       v = (v & 0x3f) | (unsigned)pramBank << 6;
+    if (cdcReady && (a & 0xffffff) == 0xff8004)
+      v |= 0x40;
     return v;
   }
   void idle(u32) override {}
@@ -108,6 +114,8 @@ struct Probe : M68000 {
       return;
     }
     a &= 0xffffff;
+    if (cpu == Cpu::MegaCDSub && a == 0xff8004)
+      cdcMode = v & 7;
     if (cpu == Cpu::MegaCDMain && a == 0xa12003)
       pramBank = v >> 6 & 3;
     if (cpu == Cpu::Mega32X && a == 0xa15105)
@@ -201,6 +209,8 @@ struct StaticAnalysis {
   }
   // Contract images (a disc's boot programs): each known aligned word becomes a guarded candidate
   // at its physical offset (space 0 main RAM, 1 program RAM), exactly like a written word.
+  unsigned cdcEntries = 0, cdcSectors = 0;
+  std::map<unsigned, std::string> discHashes;
   std::uint64_t boundWords = 0;
   void bind(std::uint64_t space, const std::vector<short> &image) {
     for (unsigned i = 0; i + 1 < image.size(); i += 2)
@@ -379,6 +389,8 @@ template <class Word> std::set<unsigned> entries(unsigned from, unsigned to, Wor
   return out;
 }
 
+#include "disc_probe.hpp"
+
 // Mega-CD disc boot contract, read from the header in the disc's first sector instead of running
 // the BIOS loader: the BIOS copies the Initial Program (disc offset $200 through the end of the
 // header's IP field at $30/$34) to main RAM at $FF0000 and starts the main CPU there, and copies
@@ -387,7 +399,7 @@ template <class Word> std::set<unsigned> entries(unsigned from, unsigned to, Wor
 // address to the disc's own opcode word; anything else found there still stops with AOT_MISS.
 // Paths then start from those entries, so programs the IP/SP derive from constant data follow.
 inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigned char> &boot,
-                             unsigned mainStack) {
+                             unsigned mainStack, const std::filesystem::path &track) {
   auto be32 = [&](unsigned a) {
     return unsigned(boot[a] << 24 | boot[a + 1] << 16 | boot[a + 2] << 8 | boot[a + 3]);
   };
@@ -452,5 +464,15 @@ inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigne
   for (auto a : subEntries)
     if (!(a & 1) && a >= 0x6000 && a + 1 < 0x6000 + spSize)
       analysis.run(Cpu::MegaCDSub, a, -1, 20'000, 4);
+  if (!track.empty() && calls.size() >= 3 && bios &&
+      std::all_of(calls.begin(), calls.begin() + 3, [&](unsigned a) {
+        return !(a & 1) && a >= 0x6000 && a + 1 < 0x6000 + spSize;
+      })) {
+    DiscProbe disc(analysis, track);
+    disc.run(calls[0], calls[1], calls[2]);
+    analysis.cdcSectors = disc.transferred;
+    if (analysis.cdcEntries)
+      analysis.discHashes = std::move(disc.hashes);
+  }
   analysis.seed(LinearPram, std::vector<short>(524288, -1));
 }

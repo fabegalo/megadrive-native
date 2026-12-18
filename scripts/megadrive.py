@@ -141,6 +141,16 @@ def inspect_disc(path):
     cue_hash=sha(path.read_bytes())
     identity={'cue_sha256':cue_hash,'tracks':[{k:t[k] for k in ('size','sha256')} for t in tracks]}
     return {'path':str(path),'sha256':sha(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()),'cue_sha256':cue_hash,'tracks':tracks}
+def cdc_track(disc):
+    """Only a standalone first MODE1 track starting at file sector zero has an unambiguous LBA."""
+    import re
+    cue=pathlib.Path(disc['path']).read_text(encoding='utf-8-sig')
+    first=re.split(r'^\s*FILE\s+',cue,flags=re.I|re.M)[1]
+    lines=[line.strip().upper().split() for line in first.splitlines()[1:] if line.strip()]
+    if lines==[['TRACK','01','MODE1/2352'],['INDEX','01','00:00:00']]:
+        return [disc['tracks'][0]['path']]
+    return []
+
 def disc_boot_area(disc):
     """User data of the first data track's boot area (header, IP and SP), or None without a
     SEGADISCSYSTEM header. Raw MODE1/2352 sectors: 16-byte sync/header, then 2,048 data bytes."""
@@ -289,7 +299,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     # Mega-CD: the disc's boot area (header, IP, SP) is a cold-analysis input of the 68000 compiler.
     boot=disc_boot_area(disc) if disc and profile in MEGA_CD else None
     if boot:(directory/'disc-boot.bin').write_bytes(boot)
-    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])+([tmss['path']] if tmss else [])+([directory/'disc-boot.bin'] if boot else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
+    generators=[('m68k.cpp',[generator,content['path'],directory,discovery,profile,key['board']]+([firmware['vector']['path']] if firmware else [])+([tmss['path']] if tmss else [])+([directory/'disc-boot.bin',*cdc_track(disc)] if boot else [])),('z80.cpp',[sys.executable,ROOT/'scripts/z80_codegen.py',directory,discovery]),('sh2.cpp',[sys.executable,ROOT/'scripts/sh2_codegen.py',directory,discovery]+([directory/'firmware.json',content['path']] if firmware else []))]
     for name,args in generators:
         f=directory/name;old=f.read_bytes() if f.exists() else None;stamp=f.stat().st_mtime_ns if f.exists() else None
         run(args)
@@ -301,6 +311,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     if board is None and inspect(content['path'],profile).get('board')!=content.get('board'):raise ValueError('Cartridge board identification changed during preparation')
     if firmware and inspect_32x_firmware(pathlib.Path(firmware['vector']['path']).parent)!=firmware:raise ValueError('32X firmware changed during preparation')
     if tmss and inspect_tmss(tmss['path'])!=tmss:raise ValueError('TMSS ROM changed during preparation')
+    if boot and inspect_disc(pathlib.Path(disc['path']))!=disc:raise ValueError('Disc changed during preparation')
     receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'tmss':tmss,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp',directory/'static-analysis.json',*sorted(directory.glob('static-*.bin'))]}}
     receipt['static_analysis']=json.loads((directory/'static-analysis.json').read_text())
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')

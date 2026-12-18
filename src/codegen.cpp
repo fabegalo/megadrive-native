@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
       throw std::runtime_error("invalid cartridge board descriptor");
     std::vector<unsigned char> vectors, tmss, discBoot;
     std::string tmssSha256;
-    if (profile.starts_with("mega-cd") && argc == 7) {
+    if (profile.starts_with("mega-cd") && (argc == 7 || argc == 8)) {
       // The disc's boot area (user data from sector 0), extracted by the CLI from the hashed disc.
       std::ifstream input(std::filesystem::u8path(argv[6]), std::ios::binary);
       discBoot.assign(std::istreambuf_iterator<char>(input), {});
@@ -211,7 +211,8 @@ int main(int argc, char **argv) {
         }
         analysis.seed(ares::LinearWram, std::vector<short>(262144, -1));
         if (!discBoot.empty())
-          ares::discBootPrograms(analysis, discBoot, longAt(0));
+          ares::discBootPrograms(analysis, discBoot, longAt(0),
+                                 argc == 8 ? std::filesystem::u8path(argv[7]) : std::filesystem::path{});
       }
     }
     for (auto &image : mdn::z80SelfWritten(analysis.z80Images, analysis.steps))
@@ -242,6 +243,8 @@ int main(int argc, char **argv) {
           << ",\"program_ram_images\":" << analysis.pramImages.size()
           << ",\"word_ram_images\":" << analysis.wramImages.size()
           << ",\"disc_boot_words\":" << analysis.boundWords
+          << ",\"cdc_sectors\":" << analysis.cdcSectors
+          << ",\"cdc_entries\":" << analysis.cdcEntries
           << ",\"limitation\":\"Constant ROM/BIOS-derived paths only; disc, device-computed, "
              "interrupt-driven and other indirect sources are not proven complete.\"}\n";
       std::cout << "static analysis: " << analysis.paths << " paths, " << analysis.steps << " steps, "
@@ -255,9 +258,13 @@ int main(int argc, char **argv) {
               "\"m68k-native.inc\"\nusing namespace ares;using namespace "
               "ares::MegaDrive;\n";
     cpp << "// Local translation of user content. Do not distribute.\n#include "
-           "<md/md.hpp>\n#include \"aot.hpp\"\n#include \"code_memory.hpp\"\nusing namespace "
+           "<md/md.hpp>\n#include \"aot.hpp\"\n#include \"disc_sectors.hpp\"\n#include \"code_memory.hpp\"\nusing namespace "
            "ares;using "
            "namespace ares::MegaDrive;\n";
+    cpp << "const mdn::DiscSector* mdn::disc_sectors(){static const mdn::DiscSector sectors[]={";
+    for (auto &[lba, digest] : analysis.discHashes)
+      cpp << "{" << lba << ",\"" << digest << "\"},";
+    cpp << "{0,nullptr}};return sectors;}\n";
     // Prepare semantic operations once; only address-bound image entries may invoke them.
     std::set<unsigned> shapes;
     for (unsigned op = 0; op < 65536; ++op)

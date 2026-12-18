@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -12,6 +13,7 @@
 #include "host.hpp"
 #include "aot.hpp"
 #include "code_memory.hpp"
+#include "disc_sectors.hpp"
 #include <md/md.hpp>
 #undef register
 using namespace ares;
@@ -383,6 +385,20 @@ struct Session : ares::Platform {
       if (!image)
         throw std::runtime_error("Cannot load CUE/BINARY disc");
       (void)image->data();
+      // Verify the mounted bytes, including direct launches outside the CLI.
+      auto saved = image->offset();
+      for (auto sector = mdn::disc_sectors(); sector->sha256; ++sector) {
+        auto offset = 2448ull * (CD::LeadInSectors + CD::LBAtoABA(sector->lba));
+        if (offset + 2352 > image->size())
+          throw std::runtime_error("Prepared CDC sector outside mounted disc");
+        image->seek(offset, vfs::absolute);
+        std::array<unsigned char, 2352> bytes;
+        for (auto &byte : bytes)
+          byte = image->read();
+        if (Hash::SHA256(bytes).digest() != sector->sha256)
+          throw std::runtime_error("Prepared CDC sector mismatch at LBA " + std::to_string(sector->lba));
+      }
+      image->seek(saved, vfs::absolute);
       discPak->setAttribute("title", disc.stem().string().c_str());
       discPak->append("cd.rom", image);
       MegaDrive::mcd.tray->allocate();
