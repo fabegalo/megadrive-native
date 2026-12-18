@@ -112,6 +112,18 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(pipeline.inspect_disc(cue)['sha256'],changed['sha256'])
             (d/'outside.bin').write_bytes(bytes(2352));cue.write_text('FILE "../outside.bin" BINARY\n')
             with self.assertRaisesRegex(ValueError,'escapes'):pipeline.inspect_disc(cue)
+    def test_cdc_track_requires_unambiguous_sector_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cue = pathlib.Path(tmp) / 'data.cue'
+            track = cue.with_suffix('.bin')
+            track.write_bytes(bytes(2352))
+            for mode, index, supported in [('MODE1/2352', '00:00:00', True),
+                                           ('MODE1/2352', '00:00:01', False),
+                                           ('AUDIO', '00:00:00', False)]:
+                cue.write_text(f'FILE "data.bin" BINARY\n  TRACK 01 {mode}\n    INDEX 01 {index}\n')
+                disc = pipeline.inspect_disc(cue)
+                self.assertEqual(pipeline.cdc_track(disc), [str(track.resolve())] if supported else [])
+
     def test_mega_cd_disc_boot_area(self):
         # Raw MODE1/2352 sectors; the header's IP ends at $1000 and SP spans $1000-$1800 (3 sectors).
         def sector(data):return b'\x00'+b'\xff'*10+b'\x00'+bytes(3)+b'\x01'+data+bytes(288)

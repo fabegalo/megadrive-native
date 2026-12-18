@@ -21,7 +21,7 @@ def main():
     firmware=pipeline.inspect_32x_firmware(args.firmware_dir)
     assert digest(rom)==ROM_SHA256,'Requires the supplied Mortal Kombat II Japan/USA revision'
     assert {r:e['sha256'] for r,e in firmware.items()}==FIRMWARE_SHA256,'Requires the qualified original 32X boot ROMs'
-    scratch=ROOT/'.local/validation';scratch.mkdir(parents=True,exist_ok=True)
+    scratch=pipeline.LOCAL/'validation';scratch.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='32x-smoke-',dir=scratch) as tmp:
         out=pathlib.Path(tmp).resolve();assert out.parent==scratch.resolve()
         inputs=out/'buttons.input'

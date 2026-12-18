@@ -1,7 +1,9 @@
 """Boot the user's Sonic CD USA through original BIOS, then compare idle/input gameplay."""
+import os
 import argparse, hashlib, importlib.util, json, pathlib, struct, subprocess, tempfile, wave
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+LOCAL = pathlib.Path(os.environ.get('MDN_DATA_DIR') or ROOT / '.local').resolve()
 BIOS_SHA256 = '807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a'
 DISC_SHA256 = 'cdf90242605bf60b3e25f530295980e4e7bb97d33f9c35b54e98704b6a57094e'
 GAME_FRAMES = {
@@ -25,7 +27,7 @@ def main():
     original_disc = pipeline.inspect_disc(disc)
     assert digest(bios) == BIOS_SHA256, 'Requires the qualified original USA 1.10 BIOS'
     assert original_disc['sha256'] == DISC_SHA256, 'Requires the supplied original Sonic CD USA revision'
-    scratch = ROOT / '.local/validation'
+    scratch = LOCAL / 'validation'
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='sonic-smoke-', dir=scratch) as temporary:
         out = pathlib.Path(temporary).resolve()

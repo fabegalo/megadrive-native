@@ -6,9 +6,11 @@
 2. Negative control: the same cartridge jumps to main RAM no constant path wrote; it must stop
    with AOT_MISS (exit 3), proving unknown code is never filled in.
 """
+import os
 import argparse, importlib.util, json, pathlib, shutil, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+LOCAL = pathlib.Path(os.environ.get('MDN_DATA_DIR') or ROOT / '.local').resolve()
 spec = importlib.util.spec_from_file_location('saves', ROOT / 'tests/cartridge_save_smoke.py')
 saves = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(saves)
@@ -51,7 +53,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--build', type=pathlib.Path, default=ROOT / 'build')
     a = p.parse_args()
-    scratch = ROOT / '.local/validation'
+    scratch = LOCAL / 'validation'
     scratch.mkdir(parents=True, exist_ok=True)
     report = {}
     with tempfile.TemporaryDirectory(prefix='cold-aot-', dir=scratch) as tmp:
@@ -73,7 +75,7 @@ def main():
             report[name] = {'exit': r.returncode, 'static_analysis': analysis,
                             'm68k_native': stats and stats['m68k_native'], 'z80_native': stats and stats['z80_native']}
             shutil.rmtree(prepared)
-            discovery = ROOT / '.local/discovery' / receipt['content']['sha256']
+            discovery = LOCAL / 'discovery' / receipt['content']['sha256']
             if discovery.is_dir():
                 shutil.rmtree(discovery)  # fixture-only captures from the negative control
     print(json.dumps(report))

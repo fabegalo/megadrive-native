@@ -1,7 +1,9 @@
 """Original Mega-CD BIOS UI, format and persistent memory; user firmware required."""
+import os
 import argparse, hashlib, json, pathlib, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+LOCAL = pathlib.Path(os.environ.get('MDN_DATA_DIR') or ROOT / '.local').resolve()
 USA_110 = '807384678ef259494d943eddb6954dfc7069693d0dde0c424e2028488d88e81a'
 # Qualified original revisions; each reaches the BIOS's own menus through recorded controller events.
 QUALIFIED = {
@@ -67,7 +69,7 @@ def main():
     assert not args.disc or bios_sha256 == USA_110 or spec.get('menu_disc'), 'CD-DA validation uses the USA 1.10 BIOS with Sonic CD USA'
     assert args.disc or not spec.get('menu_disc'), 'This revision reaches its memory screens with a disc: pass --disc'
     menu_disc = args.disc if spec.get('menu_disc') else None
-    scratch = ROOT / '.local/validation'
+    scratch = LOCAL / 'validation'
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='megacd-smoke-', dir=scratch) as temporary:
         directory = pathlib.Path(temporary).resolve()

@@ -2,9 +2,11 @@
 
 Prepares the user's original ROM/BIOS with --cold, runs it headless and requires no AOT stop.
 Optional --frame/--audio pin the deterministic output hashes. User content is required."""
+import os
 import argparse, hashlib, json, pathlib, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+LOCAL = pathlib.Path(os.environ.get('MDN_DATA_DIR') or ROOT / '.local').resolve()
 
 
 def digest(path):
@@ -34,11 +36,11 @@ def main():
     analysis = receipt['static_analysis']
     assert analysis['complete'] is False and analysis['m68k_candidates'] > 0, analysis
     machine = a.build / ('mdn-machine.exe' if sys.platform == 'win32' else 'mdn-machine')
-    scratch = ROOT / '.local/validation'
+    scratch = LOCAL / 'validation'
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='cold-aot-', dir=scratch) as tmp:
         out = pathlib.Path(tmp)
-        discovery = ROOT / '.local/discovery' / original
+        discovery = LOCAL / 'discovery' / original
         before = sorted(discovery.glob('*.bin')) if discovery.is_dir() else []
         run = subprocess.run([str(machine), str(content), str(out), '--headless', '--frames', str(a.frames),
                               '--state-dir', str(out / 'state')], capture_output=True, text=True, timeout=900)
