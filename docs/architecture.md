@@ -136,8 +136,11 @@ The resulting executable completed 2400 headless frames on erased backup RAM.
 The observed bytes match MDINIT and BRAMINIT at file offset `+$100` and BRAMSUB in
 sub-CPU Program RAM at `$10000`. These are observations only. With BIOS-formatted
 backup RAM and Start at frame 500, `tests/sonic_cd_smoke.py` still stops at frame
-1139 on the main CPU at `$FF2000`. Check the next overlay on that path before
-claiming cold title or gameplay coverage.
+1139 on the main CPU at `$FF2000`. Two independent runs produced the same diagnostic
+RAM image. All 27,228 bytes at the missing entry match `TITLEM.MMD` (LBA 10100,
+file offset `+$100`). The first opcode `$33FC` is absent from the prepared keys at
+that address. Trace the next mailbox exchange after the private Program RAM read.
+The diagnostic is never a preparation input. Cold title and gameplay remain open.
 
 `prepare --cold` (`key.cold`) ignores captured variants entirely, proving that a preparation
 needs no earlier session. `tests/cold_aot_synthetic.py` covers a ROM-to-RAM routine copy, a Z80
