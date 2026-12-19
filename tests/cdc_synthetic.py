@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import pathlib
+import re
 import struct
 import subprocess
 import tempfile
@@ -18,11 +19,15 @@ def sector(lba, data):
     return raw
 
 
-def media(directory, dest=0x31400, mode=3, change=False, handoff=None):
+def media(directory, dest=0x31400, mode=3, change=False, handoff=None, irq=None):
     # Upload the two sub BIOS vectors used by this fixture through bank 0.
     bios = bytearray(0x20000)
     struct.pack_into('>II', bios, 0, 0xfff000, 0x200)
     code = bytes.fromhex('13fc000000a12003 23fc4e754e7500025f10 23fc4e754e7500025f22 60fe')
+    if irq is not None:
+        struct.pack_into('>I', bios, 0x78, 0xff7200)
+        if irq:
+            code = bytes.fromhex('33fc4ef900ff7200') + code
     bios[512:512 + len(code)] = code
     (directory / 'bios').write_bytes(bios)
     boot = bytearray(4096)
@@ -65,6 +70,49 @@ def media(directory, dest=0x31400, mode=3, change=False, handoff=None):
     raw = sector(0, boot[:2048]) + sector(1, boot[2048:]) + first + second
     (directory / 'track').write_bytes(raw)
     return hashlib.sha256(second).hexdigest()
+
+
+def successive(directory, command=3, grant=True, clear=True, echo=True, complete=True, irq=None, private=False):
+    # First request 5, then a smaller or identical value. The IP copies each
+    # reply from the same Word RAM address into a different main RAM routine.
+    media(directory, handoff=0, irq=irq)
+    boot = bytearray((directory / 'boot').read_bytes())
+    dmna = '13fc000200a12003'
+    wait_ret = '0839000000a12003 67f6'
+    ip = f'{dmna} 33fc000500a12010 {wait_ret} 23f90020000600ff3400 '
+    ip += '4a7900a12020 67f8 '
+    if clear:
+        ip += '427900a12010 4a7900a12020 66f8 '
+    if irq is not None:
+        # Boot installs just the JMP opcode. The IP supplies its destination.
+        ip += '23fc00ff014000ff7202 13fc000100ff3900 46fc2500 0839000000ff3900 66f6 '
+        handler = bytes.fromhex('08b9000000ff3900 4e73')
+        boot[0x340:0x340 + len(handler)] = handler
+    if private:
+        ip += '60fe'
+    elif grant:
+        ip += dmna
+    ip += f'33fc{command:04x}00a12010 {wait_ret} 23f90020000600ff3600 4ef900ff3600'
+    program = bytes.fromhex(ip)
+    boot[512:512 + len(program)] = program
+    # SP echoes the command, waits for clear, clears status and checks DMNA
+    # before repeating the BIOS read sequence for the next sector.
+    start = boot.index(bytes.fromhex('207c00006518'), 2112)
+    end = boot.index(bytes.fromhex('60fe'), start)
+    copy = bytes(boot[start:end]).replace(bytes.fromhex('207c00006518'), bytes.fromhex('207c00006520'))
+    handshake = ('31f880108020 ' if echo else '') + '4a788010 66fa 42788020 083800018003 67f8'
+    if private:
+        handshake = handshake.removesuffix(' 083800018003 67f8')
+        copy = copy.replace(bytes.fromhex('207c00080000'), bytes.fromhex('207c00032000'))
+        copy = copy[:-8] + bytes.fromhex('4eb900032006')
+    extra = bytes.fromhex(handshake) + copy + bytes.fromhex('60fe')
+    boot[end:end + len(extra)] = extra
+    struct.pack_into('>II', boot, 2048 + 0x520, 4, 1)
+    (directory / 'boot').write_bytes(boot)
+    last = sector(4, bytes.fromhex('112233445566 7003 4e75'))
+    track = directory / 'track'
+    track.write_bytes(sector(0, boot[:2048]) + sector(1, boot[2048:]) + track.read_bytes()[4704:] + (last if complete else b''))
+    return hashlib.sha256(last).hexdigest()
 
 
 def main():
@@ -114,6 +162,24 @@ def main():
         assert main_key in generate()
         media(directory, handoff=4)  # split mode has no linear sub buffer at $80000
         assert main_key not in generate()
+        for case in ({}, {'command': 5}, {'grant': False}, {'clear': False}, {'echo': False},
+                     {'complete': False}, {'irq': True}, {'irq': False}):
+            digest = successive(directory, **case)
+            output = generate()
+            keys = set(map(int, re.findall(r'([0-9]+)ull,', output)))
+            assert (0x3400 << 16 | 0x7002) in keys, case
+            assert (0x3400 << 16 | 0x7003) not in keys, case
+            valid = all(case.values())
+            assert ((0x3600 << 16 | 0x7003) in keys) == valid, case
+            assert (digest in output) == valid, case
+            assert (0x3600 << 16 | 0x7002) not in keys, case
+        for clear, echo in ((True, True), (False, True), (True, False)):
+            digest = successive(directory, clear=clear, echo=echo, private=True)
+            output = generate()
+            keys = set(map(int, re.findall(r'([0-9]+)ull,', output)))
+            assert (0x3400 << 16 | 0x7002) in keys
+            assert ((0x132006 << 16 | 0x7003) in keys) == (clear and echo)
+            assert (digest in output) == (clear and echo)
         if args.machine:
             # Exercise direct mounting without letting the CLI regenerate a module.
             (directory / 'bad.bin').write_bytes(b''.join(sector(i, b'') for i in range(300)))
@@ -126,7 +192,7 @@ def main():
                                  capture_output=True, text=True, timeout=90)
             assert bad.returncode and 'CDC sector mismatch' in bad.stderr, bad.stderr
             assert not (out / 'session-result.json').exists()
-        print('CDC overlay, data prefix, bank, changed byte, bounds, mode and truncation passed')
+        print('CDC overlay, data prefix, bank, changed byte, bounds, mode, truncation and ordered handovers passed')
 
 
 if __name__ == '__main__':

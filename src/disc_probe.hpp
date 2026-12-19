@@ -12,6 +12,7 @@ struct DiscProbe {
   std::map<unsigned, std::string> hashes;
   std::vector<short> handover;
   bool granted = false, wordWritten = false;
+  unsigned spent = 0;
 
   DiscProbe(StaticAnalysis &a, const std::filesystem::path &path)
       : analysis(a), track(path, std::ios::binary | std::ios::ate) {
@@ -141,22 +142,28 @@ struct DiscProbe {
     ++analysis.cdcEntries;
   }
 
-  void run(unsigned init, unsigned main, unsigned interrupt) {
+  void run(unsigned init, unsigned main, unsigned interrupt, bool resume = false) {
     auto &p = analysis.p;
-    for (auto &q : p) {
-      q->restore();
-      q->cpu = Cpu::MegaCDSub;
-      q->power();
-      q->discPath = true;
-      for (unsigned i = 0; i < 8; ++i)
-        q->r.d[i] = (u32)q->unknown(i), q->r.a[i] = (u32)q->unknown(8 + i);
-      q->r.a[7] = 0x5ffc;
-      q->begin(init);
+    bool awaitEcho = resume, awaitClear = false;
+    handover.clear();
+    wordWritten = granted = false;
+    const int previous = p[0]->ipCommand;
+    if (!resume) {
+      for (auto &q : p) {
+        q->restore();
+        q->cpu = Cpu::MegaCDSub;
+        q->power();
+        q->discPath = true;
+        for (unsigned i = 0; i < 8; ++i)
+          q->r.d[i] = (u32)q->unknown(i), q->r.a[i] = (u32)q->unknown(8 + i);
+        q->r.a[7] = 0x5ffc;
+        q->begin(init);
+      }
     }
     unsigned pc = init;
-    bool initializing = true;
+    bool initializing = !resume;
     unsigned statusReturn = 0;
-    for (unsigned step = 0; step < 2'000'000 && analysis.steps < analysis.stepBudget; ++step) {
+    while (spent++ < 2'000'000 && analysis.steps < analysis.stepBudget) {
       ++analysis.steps;
       pc = (p[0]->r.pc - 4) & 0xffffff;
       if ((pc & 1) || pc >= source.size() || !analysis.known(LinearPram + pc) ||
@@ -216,7 +223,7 @@ struct DiscProbe {
         enter(pc);
         // Only a unique command following a main DMNA write, with split
         // mode explicitly cleared by SP_INIT, can authorize this handoff.
-        if (!granted && analysis.requests.size() == 1 &&
+        if (!resume && !granted && analysis.requests.size() == 1 &&
             std::all_of(p.begin(), p.end(), [](auto &q) {
               return q->wordControl >= 0 && !(q->wordControl & 4);
             })) {
@@ -228,26 +235,60 @@ struct DiscProbe {
         }
       }
       for (auto &q : p) {
+        q->statusWrite = -1;
         q->r.ird = q->r.ir;
         q->instructionTable[q->r.ird]();
         for (auto i : q->log)
           if (i >= LinearPram && i < LinearWram)
             source[i - LinearPram] = -1;
       }
+      // RET alone is not an acknowledgement. Wait for the sub CPU to
+      // echo the old command, consume its clear and clear status in turn.
+      if (awaitEcho || awaitClear) {
+        int expected = awaitEcho ? previous : 0;
+        if (std::all_of(p.begin(), p.end(), [&](auto &q) { return q->statusWrite == expected; })) {
+          if (awaitEcho) {
+            for (auto &q : p)
+              q->ipCommand = 0;
+            awaitEcho = false;
+            awaitClear = true;
+          } else if (analysis.requests.empty()) {
+            // No new handoff: the main CPU keeps Word RAM. Private PRAM
+            // transfers and entries remain possible within this command.
+            awaitClear = false;
+          } else {
+            for (auto &q : p) {
+              if (q->wordControl != 1)
+                return;
+              // The main CPU may have changed any byte since RET.
+              // Do not carry payload from an earlier sector into a short reply.
+              std::erase_if(q->dirty, [&](unsigned i) {
+                if (i < LinearWram)
+                  return false;
+                q->mem[i] = q->base[i];
+                q->dirtyMark[i] = 0;
+                return true;
+              });
+              q->ipCommand = analysis.requests.begin()->first;
+              q->wordControl = 2;
+            }
+            awaitClear = false;
+            granted = true;
+          }
+        }
+      }
       if (wordWritten && std::all_of(p.begin(), p.end(), [](auto &q) {
             return q->wordControl >= 0 && (q->wordControl & 5) == 1;
           })) {
         handover.assign(262144, -1);
-        for (unsigned i = 0; i < handover.size(); ++i)
-          if (analysis.known(LinearWram + i))
-            handover[i] = p[0]->mem[LinearWram + i];
+        for (unsigned i : p[0]->dirty)
+          if (i >= LinearWram && analysis.known(i))
+            handover[i - LinearWram] = p[0]->mem[i];
         break;
       }
     }
     std::cout << "CDC requests=" << analysis.requests.size() << " handover=" << handover.size() << "\n";
     std::cout << "CDC analysis stopped at " << std::hex << pc << " D0=" << unsigned(p[0]->r.d[0])
               << std::dec << " after " << transferred << " sectors\n";
-    for (auto &q : p)
-      q->restore();
   }
 };

@@ -115,20 +115,29 @@ control transfer into known Program RAM promotes the contiguous loaded range fro
 The mounted raw sectors used by this analysis are checked against compiled SHA-256 digests.
 The existing physical address and opcode guards still apply at instruction dispatch.
 
-A unique IP command after DMNA can feed the sub-CPU mailbox in the analysis. With confirmed
-2 Mbit mode and sub ownership, CDCTRN can then target linear Word RAM. After RET, the requesting
-IP paths run over the returned bytes to derive relocated main RAM code. This covers one
-handoff, not arbitrary mailbox sequences, DMA, split banks, cell/dot mappings or device-driven
-overlays. Unsupported execution still stops with AOT_MISS. The probes are bounded to two
-million additional steps and 512 distinct sectors within the shared analysis budget.
+For each 2 Mbit exchange the probe requires a unique IP command after DMNA. It saves
+the requesting CPU and stack at the command instead of replaying the boot. RET hands
+known Word RAM bytes back to that path. Another exchange requires a command clear,
+an SP echo and status clear, and a fresh grant. Each new reply invalidates the previous
+Word RAM payload. After an acknowledged command the SP can still read into private
+Program RAM without a new grant. Polling paths can resume via a level-6 JMP observed
+at BIOS reset when the IP has supplied its target. No handler address is assumed.
 
-On Sonic CD USA with USA 1.10, the SP copies nine sectors starting at LBA 10237 to Program
-RAM `$B800` (17,408 file bytes plus 1,024 padding bytes). The sub CPU addresses this directly
-in physical bank 0 and enters at `+$800` (`$C000`). The main CPU's bank selector applies only
-to its own Program RAM window. The next two sectors at LBA 10235 reach Word RAM, from which
-the IP copies the module at offset `$100` to `$FF0000`. These addresses and names are diagnostic
-observations. The next module, `MDINIT.MMD` (LBA 10130, 7,514 bytes), requires another mailbox
-exchange and Word RAM transfer. Its payload at `+$100` matches the main CPU miss at `$FF2000`.
+Limits include eight exchanges, eight starts per command, two million SP steps and
+512 distinct sectors within the shared analysis budget. Split banks, DMA, cell/dot
+mapping and arbitrary mailbox protocols remain outside this analysis. Unsupported
+execution stops with AOT_MISS. `tests/cdc_synthetic.py` covers repeated and different
+commands, missing acknowledgements, stale bytes, private reads and interrupt setup.
+
+Sonic CD USA with BIOS USA 1.10, Windows x64, empty discovery and no input stopped
+at frame 1246 on `e3488df` (15 sectors). The updated generator reached 27 sectors
+and two Program RAM entries in 82,340,459 analysis steps (previously 79,894,103).
+The resulting executable completed 2400 headless frames on erased backup RAM.
+The observed bytes match MDINIT and BRAMINIT at file offset `+$100` and BRAMSUB in
+sub-CPU Program RAM at `$10000`. These are observations only. With BIOS-formatted
+backup RAM and Start at frame 500, `tests/sonic_cd_smoke.py` still stops at frame
+1139 on the main CPU at `$FF2000`. Check the next overlay on that path before
+claiming cold title or gameplay coverage.
 
 `prepare --cold` (`key.cold`) ignores captured variants entirely, proving that a preparation
 needs no earlier session. `tests/cold_aot_synthetic.py` covers a ROM-to-RAM routine copy, a Z80

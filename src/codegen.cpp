@@ -176,6 +176,13 @@ int main(int argc, char **argv) {
       analysis.interruptBudget = 1200;
       analysis.run(cpu, longAt(4), longAt(0), 2'000'000, 64);
       analysis.interruptBudget = 0;
+      if (cpu == Cpu::MegaCDMain && !discBoot.empty()) {
+        const auto vector = longAt(0x78);
+        const auto offset = vector & 0xffffu;
+        if (vector >= 0xe00000 && !(offset & 1) && offset <= 0xfffa &&
+            analysis.candidates.contains((std::uint64_t(offset) << 16) | 0x4ef9))
+          analysis.vblankStub = int(offset);
+      }
       for (auto a : starts)
         if (inRom(a))
           analysis.run(cpu, a, -1, 20'000, 4);

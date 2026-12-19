@@ -27,6 +27,8 @@ struct Probe : M68000 {
   // Offline IP/SP mailbox facts. A fork cannot inherit a grant by accident.
   int ipCommand = -1, wordControl = -1;
   bool ipGrant = false, discPath = false;
+  int statusWrite = -1;
+  const std::vector<short> *returned = nullptr;
   int cdcMode = -1;
   bool cdcReady = false;
   bool ioRead = false, control = false;
@@ -50,6 +52,8 @@ struct Probe : M68000 {
     pramBank = -1, romBank = 0;
     ipCommand = wordControl = -1;
     ipGrant = discPath = false;
+    returned = nullptr;
+    statusWrite = -1;
     cdcMode = -1;
     cdcReady = false;
   }
@@ -91,14 +95,21 @@ struct Probe : M68000 {
     return a < rom->size() ? (*rom)[a] : -1;
   }
   unsigned byte(unsigned a) {
-    if (auto i = linear(a); i >= 0)
+    if (auto i = linear(a); i >= 0) {
+      if (i >= LinearWram && returned && !dirtyMark[i]) {
+        int value = (*returned)[i - LinearWram];
+        return value >= 0 ? unsigned(value) : (unsigned char)unknown(i);
+      }
       return mem[i];
+    }
     if (auto v = romByte(a); v >= 0)
       return v;
     ioRead = true;
     unsigned v = (unsigned char)unknown(a * 7 + ++ioCount);
     if (cpu == Cpu::MegaCDMain && (a & 0xffffff) == 0xa12003 && pramBank >= 0)
       v = (v & 0x3f) | (unsigned)pramBank << 6;
+    if (returned && cpu == Cpu::MegaCDMain && (a & 0xffffff) == 0xa12003)
+      return (v & ~7u) | 1;
     if (discPath && cpu == Cpu::MegaCDSub) {
       if (ipCommand >= 0 && ((a & 0xfffffe) == 0xff8010))
         return a & 1 ? ipCommand & 255 : ipCommand >> 8;
@@ -125,10 +136,13 @@ struct Probe : M68000 {
       return;
     }
     a &= 0xffffff;
-    if (cpu == Cpu::MegaCDMain && a == 0xa12003)
+    if (cpu == Cpu::MegaCDMain && a == 0xa12003) {
       ipGrant = (v & 2) != 0;
+      if (ipGrant)
+        returned = nullptr;
+    }
     if (discPath && cpu == Cpu::MegaCDSub && a == 0xff8003)
-      wordControl = v & 7;
+      wordControl = (v & 5) == 1 ? 1 : v & 7;  // RET in 2M mode clears DMNA.
     if (cpu == Cpu::MegaCDSub && a == 0xff8004)
       cdcMode = v & 7;
     if (cpu == Cpu::MegaCDMain && a == 0xa12003)
@@ -143,8 +157,14 @@ struct Probe : M68000 {
   }
   void write(n1 upper, n1 lower, n24 address, n16 data) override {
     unsigned a = address & ~1u;
-    if (cpu == Cpu::MegaCDMain && a == 0xa12010 && upper && lower && ipGrant)
-      ipCommand = data;
+    if (cpu == Cpu::MegaCDMain && a == 0xa12010 && upper && lower) {
+      if (ipGrant || !data)
+        ipCommand = data;
+      else
+        returned = nullptr;
+    }
+    if (discPath && cpu == Cpu::MegaCDSub && a == 0xff8020 && upper && lower)
+      statusWrite = data;
     if (upper)
       store(a, data >> 8 & 0xff);
     if (lower)
@@ -224,12 +244,29 @@ struct StaticAnalysis {
       }
     return progress;
   }
-  // Contract images (a disc's boot programs): each known aligned word becomes a guarded candidate
-  // at its physical offset (space 0 main RAM, 1 program RAM), exactly like a written word.
-  bool collectCommands = false;
-  std::map<unsigned, std::set<unsigned>> requests;
+  // A BIOS reset path can install a writable level-6 JMP stub before the
+  // disc IP is loaded. Only keep the observed opcode, never its old target.
+  int vblankStub = -1;
+  bool canResumeVblank() const {
+    if (vblankStub < 0)
+      return false;
+    unsigned a = unsigned(vblankStub);
+    for (unsigned i = 0; i < 6; ++i)
+      if (!known(a + i) || (i >= 2 && !std::all_of(p.begin(), p.end(), [&](auto &q) {
+            return q->dirtyMark[a + i] != 0;
+          })))
+        return false;
+    const auto &mem = p[0]->mem;
+    unsigned target = (mem[a + 3] << 16) | (mem[a + 4] << 8) | mem[a + 5];
+    int i = p[0]->linear(target);
+    return mem[a] == 0x4e && mem[a + 1] == 0xf9 && !(target & 1) &&
+           i >= 0 && i < 65536 && known(i) && known(i + 1);
+  }
+  bool collectCommands = false, acknowledged = false;
   unsigned cdcEntries = 0, cdcSectors = 0;
   std::map<unsigned, std::string> discHashes;
+  // Contract images (a disc's boot programs): each known aligned word becomes a guarded candidate
+  // at its physical offset (space 0 main RAM, 1 program RAM), exactly like a written word.
   std::uint64_t boundWords = 0;
   void bind(std::uint64_t space, const std::vector<short> &image) {
     for (unsigned i = 0; i + 1 < image.size(); i += 2)
@@ -244,9 +281,40 @@ struct StaticAnalysis {
     std::array<int, 3> bank;
     std::array<unsigned, 3> romBank;
     unsigned target;
+    bool cleared, returned;
   };
+  // Preserve the requesting CPU at the command, including the return stack.
+  // Index requests by command and IP entry. Only one distinct command is safe.
+  // Bound pending snapshots independently of the eight-exchange limit.
+  // Replaying earlier boot code would repeat BIOS work and poll summaries.
+  std::map<unsigned, std::map<unsigned, Fork>> requests;
+  Fork capture(unsigned target, bool cleared, bool exchange) const {
+    Fork fork{.target = target, .cleared = cleared, .returned = p[0]->returned != nullptr};
+    for (unsigned n = 0; n < p.size(); ++n) {
+      fork.r[n] = p[n]->r;
+      fork.bank[n] = p[n]->pramBank;
+      fork.romBank[n] = p[n]->romBank;
+      for (auto i : p[n]->dirty)
+        if (!exchange || i < LinearWram)
+          fork.memory[n].push_back({i, p[n]->mem[i]});
+    }
+    return fork;
+  }
+  void load(const Fork &fork, const std::vector<short> *reply) {
+    for (unsigned n = 0; n < p.size(); ++n) {
+      auto &q = *p[n];
+      q.restore();
+      q.returned = reply;
+      for (auto [i, v] : fork.memory[n])
+        q.mem[i] = v, q.dirtyMark[i] = 1, q.dirty.push_back(i);
+      q.r = fork.r[n];
+      q.pramBank = fork.bank[n];
+      q.romBank = fork.romBank[n];
+    }
+  }
   // Paths from pc; sp < 0 leaves A7 unknown. Branches on unknown values fork (bounded).
-  void run(Cpu cpu, unsigned pc, long long sp, std::uint64_t idleLimit, unsigned forks = 0) {
+  void run(Cpu cpu, unsigned pc, long long sp, std::uint64_t idleLimit, unsigned forks = 0,
+           const Fork *request = nullptr, const std::vector<short> *reply = nullptr) {
     ++paths;
     for (unsigned n = 0; n < p.size(); ++n) {
       auto &q = *p[n];
@@ -259,9 +327,13 @@ struct StaticAnalysis {
       q.r.sp = (u32)q.unknown(16);
       if (sp >= 0)
         q.r.a[7] = (u32)sp;
-      q.begin(pc);
+      if (!request)
+        q.begin(pc);
     }
+    if (request)
+      load(*request, reply);
     std::vector<Fork> pending;
+    bool cleared = !request;
   resume:
     std::array<unsigned, 64> history{};
     std::array<std::uint64_t, 64> historyStep{};
@@ -281,7 +353,8 @@ struct StaticAnalysis {
       // console would at the next VBlank (sub CPU: level 2 from the main CPU). Analysis only.
       const unsigned level = cpu == Cpu::MegaCDSub ? 2 : 6;
       if (step - lastProgress > 4096 && interrupts < interruptBudget && p[0]->r.i < level &&
-          p[1]->r.i < level && p[2]->r.i < level && !p[0]->r.stop) {
+          p[1]->r.i < level && p[2]->r.i < level && !p[0]->r.stop &&
+          (!request || (history[(step - 2) & 63] == ((p[0]->r.pc - 4) & 0xffffff) && canResumeVblank()))) {
         ++interrupts, ++this->interrupts;
         for (auto &q : p)
           q->interrupt(level == 6 ? M68000::Vector::Level6 : M68000::Vector::Level2, level);
@@ -307,9 +380,27 @@ struct StaticAnalysis {
         q->instructionTable[q->r.ird]();
         control |= q->control;
       }
-      if (collectCommands && p[0]->ipCommand > 0 && p[0]->ipCommand == p[1]->ipCommand &&
-          p[0]->ipCommand == p[2]->ipCommand)
-        requests[p[0]->ipCommand].insert(pc);
+      // Save only the first command on each path. A subsequent exchange
+      // requires a proved zero write and a fresh grant on the resumed path.
+      if (collectCommands && p[0]->ipCommand >= 0 && p[0]->ipCommand == p[1]->ipCommand &&
+          p[0]->ipCommand == p[2]->ipCommand) {
+        unsigned cmd = p[0]->ipCommand;
+        if (!cmd) {
+          if (request) {
+            cleared = true;
+            acknowledged = true;
+          }
+        } else if (cleared) {
+          if (requests.size() < 2) {
+            auto &starts = requests[cmd];
+            if (starts.size() < 8 && !starts.count(pc))
+              starts.emplace(pc, capture(at, false, true));
+          }
+          if (request)
+            break;
+          cleared = false;
+        }
+      }
       ++step, ++steps;
       if (p[0]->r.stop != p[1]->r.stop || p[0]->r.stop != p[2]->r.stop)
         break;
@@ -357,13 +448,7 @@ struct StaticAnalysis {
         exit = a, ++polls;
       else if (forks) {
         --forks;
-        Fork fork{.target = other};
-        for (unsigned n = 0; n < p.size(); ++n) {
-          fork.r[n] = p[n]->r, fork.bank[n] = p[n]->pramBank, fork.romBank[n] = p[n]->romBank;
-          for (auto i : p[n]->dirty)
-            fork.memory[n].push_back({i, p[n]->mem[i]});
-        }
-        pending.push_back(std::move(fork));
+        pending.push_back(capture(other, cleared, false));
         exit = a;
       } else {
         ++divergent;
@@ -376,15 +461,11 @@ struct StaticAnalysis {
     if (pending.size() && steps < stepBudget) {
       auto fork = std::move(pending.back());
       pending.pop_back();
+      cleared = fork.cleared;
       ++paths;
-      for (unsigned n = 0; n < p.size(); ++n) {
-        auto &q = *p[n];
-        q.restore();
-        for (auto [i, v] : fork.memory[n])
-          q.mem[i] = v, q.dirtyMark[i] = 1, q.dirty.push_back(i);
-        q.r = fork.r[n], q.pramBank = fork.bank[n], q.romBank = fork.romBank[n];
-        q.begin((fork.target - 4) & 0xffffff);
-      }
+      load(fork, fork.returned ? reply : nullptr);
+      for (auto &q : p)
+        q->begin((fork.target - 4) & 0xffffff);
       goto resume;
     }
   }
@@ -446,11 +527,18 @@ inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigne
     unsigned i = a - ipBase;
     return a >= ipBase && i + 1 < ipLength ? unsigned(ip[i] << 8 | ip[i + 1]) : 0u;
   };
+  if (!track.empty() && analysis.vblankStub >= 0 && unsigned(analysis.vblankStub) >= ipLength) {
+    ip[analysis.vblankStub] = 0x4e;
+    ip[analysis.vblankStub + 1] = 0xf9;
+  }
   analysis.collectCommands = !track.empty();
   analysis.seed(LinearRam, ip);
   analysis.interruptBudget = 1200;
   analysis.run(Cpu::MegaCDMain, ipBase, mainStack, 2'000'000, 64);
   analysis.interruptBudget = 0;
+  // A speculative entry can start in the middle of a later exchange.
+  if (!analysis.requests.empty())
+    analysis.collectCommands = false;
   for (auto a : entries(ipBase, ipBase + ipLength, ipWord))
     if (!(a & 1) && a >= ipBase && a - ipBase + 1 < ipLength)
       analysis.run(Cpu::MegaCDMain, a, -1, 20'000, 4);
@@ -496,17 +584,36 @@ inline void discBootPrograms(StaticAnalysis &analysis, const std::vector<unsigne
       })) {
     DiscProbe disc(analysis, track);
     disc.run(calls[0], calls[1], calls[2]);
-    analysis.cdcSectors = disc.transferred;
     if (!disc.handover.empty()) {
-      // Replay only the requesting IP paths. The IP itself interprets the
-      // module header, including the source displacement and DBRA count.
-      analysis.seed(LinearWram, disc.handover);
-      analysis.seed(LinearRam, ip);
-      for (auto start : analysis.requests.begin()->second)
-        analysis.run(Cpu::MegaCDMain, start, mainStack, 100'000, 4);
-      analysis.seed(LinearRam, std::vector<short>(65536, -1));
-      analysis.seed(LinearWram, std::vector<short>(262144, -1));
+      // Resume only the requesting IP paths. After a proved clear the
+      // SP may still have private Program RAM work, even without a new grant.
+      // Both CPUs use the shared step and candidate budgets.
+      StaticAnalysis mainCpu(*analysis.p[0]->rom);
+      mainCpu.seed(LinearRam, ip);
+      mainCpu.seed(LinearPram, pram);
+      for (unsigned exchange = 0; !disc.handover.empty(); ++exchange) {
+        auto starts = std::move(analysis.requests.begin()->second);
+        analysis.requests.clear();
+        analysis.p.swap(mainCpu.p);
+        analysis.seeded.swap(mainCpu.seeded);
+        analysis.collectCommands = true;
+        analysis.acknowledged = false;
+        analysis.interruptBudget = 16;
+        for (auto &[start, state] : starts)
+          analysis.run(Cpu::MegaCDMain, start, mainStack, 100'000, 4, &state, &disc.handover);
+        analysis.interruptBudget = 0;
+        analysis.collectCommands = false;
+        analysis.p.swap(mainCpu.p);
+        analysis.seeded.swap(mainCpu.seeded);
+        if (!analysis.acknowledged || analysis.requests.size() > 1 || exchange + 1 >= 8)
+          break;
+        disc.run(calls[0], calls[1], calls[2], true);
+      }
     }
+    analysis.requests.clear();
+    for (auto &q : analysis.p)
+      q->restore();
+    analysis.cdcSectors = disc.transferred;
     if (analysis.cdcEntries)
       analysis.discHashes = std::move(disc.hashes);
   }
