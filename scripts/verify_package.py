@@ -46,6 +46,21 @@ def verify_ares_export(ares, revision):
             raise ValueError('ares file differs from the pinned revision: ' + name)
 
 
+# Whitelist the Release install. Never ship a developer cache or its build tree.
+ACHIEVEMENT_FILES = (
+    'LICENSE-native-achievements.txt', 'LICENSE-rcheevos.txt', 'native_achievements.hpp',
+    'native_achievements_qt.hpp', 'lib/NativeAchievements.lib', 'NativeAchievementsConfig.cmake',
+    'cmake/NativeAchievementsTargets.cmake', 'cmake/NativeAchievementsTargets-release.cmake',
+)
+
+
+def check_achievements(executable):
+    # Both consumers must actually link the Windows account and HTTP adapter.
+    binary = executable.read_bytes()
+    if b'CredReadW' not in binary or b'WinHttpOpen' not in binary:
+        raise ValueError('RetroAchievements adapter missing from ' + executable.name)
+
+
 def check_binary(path, name, target):
     kind, machine = MACHINES[target]
     with path.open('rb') as stream:
@@ -88,6 +103,11 @@ def verify(root):
     for name in REQUIRED:
         if name not in expected:
             raise ValueError('required package file missing: ' + name)
+    if manifest['platform'].startswith('windows-'):
+        for file in ACHIEVEMENT_FILES:
+            name = 'tools/achievements/' + file
+            if name not in manifest['files'] or name in links or not (root / name).stat().st_size:
+                raise ValueError('required package file missing: ' + name)
     for name in sorted(expected):
         relative = PurePosixPath(name)
         path = root / name
@@ -109,6 +129,8 @@ def verify(root):
         check_binary(path, name, manifest['platform'])
     if 'ares_revision' in manifest:
         verify_ares_export(root / 'external/ares', manifest['ares_revision'])
+    if manifest['platform'].startswith('windows-'):
+        check_achievements(root / 'megadrive-native.exe')
     return manifest
 
 

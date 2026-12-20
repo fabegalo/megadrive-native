@@ -67,3 +67,10 @@ from the URLs in `SOURCES.txt`. Packages do not contain the Microsoft C++ Build 
 Windows SDK or LLVM; users install them to prepare games. Packages never contain games,
 BIOS, firmware, saves, captured RAM, compiler profiles or generated translations;
 `scripts/verify_package.py` refuses them.
+
+## RetroAchievements (Windows)
+
+The launcher and prepared sessions use [NativeAchievements](https://github.com/fabegalo/native-achievements/tree/87c18d346c17f536ff9e6bc3bf70f8bc89333c6b)
+(BSD-3-Clause) and [rcheevos v12.5.0](https://github.com/RetroAchievements/rcheevos/tree/1433173220a7eaede6a9ed7a18e94117be1821e0)
+(MIT). Windows packages include both notices in
+`tools/achievements/LICENSE-native-achievements.txt` and `tools/achievements/LICENSE-rcheevos.txt`.

@@ -208,11 +208,12 @@ def cmake():
 def configure(build):
     """A build directory without a CMake cache (first preparation) is configured with Ninja and Clang."""
     import shutil
-    if (build/'CMakeCache.txt').is_file():return
+    options = package_options(build)
+    if (build/'CMakeCache.txt').is_file() and '--fresh' not in options:return
     cc,cxx=('clang-cl','clang-cl') if os.name=='nt' else ('clang','clang++')
     missing=[tool for tool in ('ninja',cxx) if not shutil.which(tool)]
     if missing:raise ValueError('Missing preparation tools: '+', '.join(missing)+' (see Requirements in the README)')
-    run([cmake(),'-S',ROOT,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER='+cc,'-DCMAKE_CXX_COMPILER='+cxx,'-DPython3_EXECUTABLE='+sys.executable])
+    run([cmake(),'-S',ROOT,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER='+cc,'-DCMAKE_CXX_COMPILER='+cxx,'-DPython3_EXECUTABLE='+sys.executable,*options])
 def compiler_identity(build):
     cache=(build/'CMakeCache.txt').read_text()
     import re
@@ -262,19 +263,48 @@ def validate_variants(directory):
         data=image.read_bytes()
         if len(data)!=(4096 if cache else 65536) or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured SH-2 variant hash/size mismatch')
 
-def achievement_inputs(build):
-    # An opt-in SDK changes the linked host, even for the same original ROM.
+def packaged_sdk():
+    if os.name == 'nt' and (ROOT / 'package-manifest.json').is_file():
+        return ROOT / 'tools/achievements'
+    return None
+
+
+def package_options(build):
+    sdk = packaged_sdk()
+    if sdk is None:
+        return []
+    options = ['-DNativeAchievements_DIR:PATH=' + sdk.as_posix()]
     cache = build / 'CMakeCache.txt'
-    if os.name != 'nt' or not cache.is_file():
+    if cache.is_file():
+        # A replacement package can be extracted elsewhere while saves and the
+        # build folder survive. Never configure against the old installation.
+        lines = cache.read_text(encoding='utf-8').splitlines()
+        if 'CMAKE_PROJECT_NAME:STATIC=megadrive-native' not in lines:
+            raise ValueError('Select a separate build directory for this package')
+        for line in lines:
+            if line.startswith('CMAKE_HOME_DIRECTORY:') and pathlib.Path(line.partition('=')[2]) != ROOT:
+                options.append('--fresh')
+    return options
+
+
+def achievement_inputs(build):
+    # The installed SDK wins over stale developer cache settings, including
+    # before the first CMake configure and after moving an installation.
+    sdk = packaged_sdk()
+    if sdk is None:
+        cache = build / 'CMakeCache.txt'
+        if os.name != 'nt' or not cache.is_file():
+            return {}
+        for line in cache.read_text(encoding='utf-8').splitlines():
+            if line.startswith('NativeAchievements_DIR:'):
+                folder = line.partition('=')[2]
+                if folder and not folder.endswith('-NOTFOUND'):
+                    sdk = pathlib.Path(folder)
+                break
+    if sdk is None:
         return {}
-    for line in cache.read_text(encoding='utf-8').splitlines():
-        if line.startswith('NativeAchievements_DIR:'):
-            folder = line.partition('=')[2]
-            if not folder or folder.endswith('-NOTFOUND'):
-                return {}
-            return {name: sha((pathlib.Path(folder) / name).read_bytes())
-                    for name in ('native_achievements.hpp', 'lib/NativeAchievements.lib')}
-    return {}
+    return {name: sha((sdk / name).read_bytes())
+            for name in ('native_achievements.hpp', 'lib/NativeAchievements.lib')}
 
 
 def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None,cold=False,tmss=None):
@@ -331,7 +361,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     receipt={'key':key,'content':content,'disc':disc,'firmware':firmware,'tmss':tmss,'generated':{p.name:sha(p.read_bytes()) for p in [directory/'m68k.cpp',directory/'m68k-ops.cpp',directory/'z80.cpp',directory/'sh2.cpp',directory/'sh2-ops.cpp',directory/'static-analysis.json',*sorted(directory.glob('static-*.bin'))]}}
     receipt['static_analysis']=json.loads((directory/'static-analysis.json').read_text())
     tmp=directory/'receipt.pending';tmp.write_text(json.dumps(receipt,indent=2));os.replace(tmp,directory/'receipt.json')
-    run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix(),
+    run([cmake(),'-S',ROOT,'-B',build,'-DMDN_PREPARED='+directory.as_posix(),*package_options(build),
          *(['-DMDN_SDL3=ON','-DSDL3_DIR='+(SDL3/'lib/cmake/SDL3').as_posix()] if SDL3.is_dir() else [])])
     exe=build/('mdn-machine.exe' if os.name=='nt' else 'mdn-machine')
     ledger=build/'native-receipt.json'

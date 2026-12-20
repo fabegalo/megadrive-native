@@ -19,7 +19,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'tests'))
-from verify_package import verify  # noqa: E402
+from verify_package import check_achievements, verify  # noqa: E402
 from cartridge_save_smoke import cartridge, sram_program  # noqa: E402
 
 
@@ -61,6 +61,8 @@ def main():
     prepared = Path(next(line for line in run('prepare', str(rom)).stdout.splitlines() if line.startswith('Prepared:')).split(':', 1)[1].strip())
     assert prepared.is_relative_to(data), 'preparation must live in the data folder'
     machine = data / 'build' / ('mdn-machine.exe' if os.name == 'nt' else 'mdn-machine')
+    if os.name == 'nt':
+        check_achievements(data / 'build/mdn-machine.exe')
     native = subprocess.run([str(machine), '--version'], env=env, capture_output=True, text=True, timeout=60)
     assert native.stdout.strip() == version, native
     stamp = machine.stat().st_mtime_ns

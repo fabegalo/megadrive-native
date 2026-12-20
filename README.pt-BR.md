@@ -16,6 +16,8 @@ Prepare cartuchos de Mega Drive (Genesis) e 32X ou discos de Mega-CD offline e e
 3. Em **Biblioteca**, adicione seu cartucho descompactado `.md`, `.gen`, `.bin` ou `.32x`, ou um arquivo `.cue` com as faixas `BINARY`. Para Mega-CD e 32X, adicione os arquivos de inicialização do seu aparelho em **BIOS**. Jogos e firmware não acompanham o pacote.
 4. Clique em **Preparar** e depois em **Jogar**. A primeira compilação pode levar alguns minutos. Escolha o controle de três ou seis botões em **Configurações → Controles**. Feche a janela da sessão para gravar os dados salvos.
 
+**RetroAchievements** é opcional nos novos pacotes Windows. Entre em **Configurações → RetroAchievements → Conta** para usar o modo casual em cartuchos compatíveis. A preparação já inclui a biblioteca.
+
 ## Compatibilidade por sistema
 
 | Sistema | O que você precisa | Resultados no Windows x64 |
@@ -54,7 +56,7 @@ python scripts/megadrive.py play "game.md"
 
 Use o caminho do seu arquivo. Consulte `python scripts/megadrive.py --help` para ver os demais perfis e opções.
 
-Para usar o RetroAchievements no Windows, instale o [SDK opcional](https://github.com/fabegalo/ps2-native/tree/6b54665d69bfaf8d7f33fbc2d7c097aa05721391/integrations/retroachievements), configure o CMake com `-DNativeAchievements_DIR=<pasta do SDK>` e entre na conta em Configurações. O modo casual funciona com cartuchos compatíveis. Ficam de fora Mega-CD, 32X e SRAM.
+Para compilar com RetroAchievements no Windows, instale o [SDK opcional](https://github.com/fabegalo/native-achievements/tree/87c18d346c17f536ff9e6bc3bf70f8bc89333c6b), configure o CMake com `-DNativeAchievements_DIR=<pasta do SDK>` e entre na conta em Configurações. O modo casual funciona com cartuchos compatíveis. Ficam de fora Mega-CD, 32X e SRAM.
 
 </details>
 

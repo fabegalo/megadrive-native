@@ -16,6 +16,8 @@ Prepare a Mega Drive (Genesis) or 32X cartridge or a Mega-CD disc offline, then 
 3. In **Library**, add your raw `.md`, `.gen`, `.bin` or `.32x` cartridge, or a `.cue` file with its `BINARY` tracks. For Mega-CD and 32X, add your own boot images in **BIOS**. Games and firmware are not included.
 4. Choose **Prepare**, then **Play**. The first build can take several minutes. Select a three- or six-button pad in **Settings → Controls**. Close the session window to write the save.
 
+**RetroAchievements** is optional in new Windows packages. Sign in under **Settings → RetroAchievements → Account** for casual mode on supported cartridges. Preparation uses the bundled library.
+
 ## Compatibility by system
 
 | System | What you need | Windows x64 results |
@@ -54,7 +56,7 @@ python scripts/megadrive.py play "game.md"
 
 Use your own file path. Run `python scripts/megadrive.py --help` for additional profiles and options.
 
-For RetroAchievements on Windows, install the [optional SDK](https://github.com/fabegalo/ps2-native/tree/6b54665d69bfaf8d7f33fbc2d7c097aa05721391/integrations/retroachievements), configure CMake with `-DNativeAchievements_DIR=<SDK folder>` and sign in under Settings. Casual mode supports compatible cartridges. It excludes Mega-CD, 32X and SRAM.
+To build with RetroAchievements on Windows, install the [optional SDK](https://github.com/fabegalo/native-achievements/tree/87c18d346c17f536ff9e6bc3bf70f8bc89333c6b), configure CMake with `-DNativeAchievements_DIR=<SDK folder>` and sign in under Settings. Casual mode supports compatible cartridges. It excludes Mega-CD, 32X and SRAM.
 
 </details>
 
