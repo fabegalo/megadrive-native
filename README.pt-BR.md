@@ -54,6 +54,8 @@ python scripts/megadrive.py play "game.md"
 
 Use o caminho do seu arquivo. Consulte `python scripts/megadrive.py --help` para ver os demais perfis e opções.
 
+Para usar o RetroAchievements no Windows, instale o [SDK opcional](https://github.com/fabegalo/ps2-native/tree/6b54665d69bfaf8d7f33fbc2d7c097aa05721391/integrations/retroachievements), configure o CMake com `-DNativeAchievements_DIR=<pasta do SDK>` e entre na conta em Configurações. O modo casual funciona com cartuchos compatíveis. Ficam de fora Mega-CD, 32X e SRAM.
+
 </details>
 
 ## Créditos e licença

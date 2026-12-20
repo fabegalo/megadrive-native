@@ -262,6 +262,21 @@ def validate_variants(directory):
         data=image.read_bytes()
         if len(data)!=(4096 if cache else 65536) or sha(data)!=image.stem.rsplit('-',1)[1]:raise ValueError('Captured SH-2 variant hash/size mismatch')
 
+def achievement_inputs(build):
+    # An opt-in SDK changes the linked host, even for the same original ROM.
+    cache = build / 'CMakeCache.txt'
+    if os.name != 'nt' or not cache.is_file():
+        return {}
+    for line in cache.read_text(encoding='utf-8').splitlines():
+        if line.startswith('NativeAchievements_DIR:'):
+            folder = line.partition('=')[2]
+            if not folder or folder.endswith('-NOTFOUND'):
+                return {}
+            return {name: sha((pathlib.Path(folder) / name).read_bytes())
+                    for name in ('native_achievements.hpp', 'lib/NativeAchievements.lib')}
+    return {}
+
+
 def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,board=None,cold=False,tmss=None):
     content=inspect(path,profile);build=build.resolve()
     configure(build)
@@ -286,6 +301,7 @@ def preparation(path,build,profile='md-ntsc-u-no-tmss',disc=None,firmware=None,b
     key['firmware']={role:{k:e[k] for k in ('size','sha256')} for role,e in firmware.items()} if firmware else None
     key['board']=board_descriptor(content.get('board'))
     key['tmss']={k:tmss[k] for k in ('size','sha256')} if tmss else None
+    key['achievements'] = achievement_inputs(build)
     key['cold']=cold
     directory=LOCAL/'aot'/sha(json.dumps(key,sort_keys=True).encode());directory.mkdir(parents=True,exist_ok=True)
     generator=build/('mdn-codegen.exe' if os.name=='nt' else 'mdn-codegen')

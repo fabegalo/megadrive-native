@@ -1,3 +1,6 @@
+#if __has_include(<native_achievements.hpp>)
+#include <native_achievements.hpp>
+#endif
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -633,9 +636,21 @@ int main(int argc, char **argv) {
     if (!inputRecording.empty())
       session.loadInput(inputRecording);
     session.start(std::filesystem::u8path(argv[1]), disc);
+#if __has_include(<native_achievements.hpp>)
+    native_ra::Session achievements;
+    if (!headless && !limit && inputRecording.empty() && !session.megaCD && !session.mega32X)
+      achievements.start(native_ra::Console::MegaDrive, "cartridge.md", session.rom.data(), session.rom.size());
+#endif
     auto start = std::chrono::steady_clock::now();
     while (!mdn::blocked && session.host.poll() && (!limit || session.host.frames < limit)) {
       session.node->run();
+#if __has_include(<native_achievements.hpp>)
+      // Genesis Plus GX exposes the native 16-bit work RAM layout on Windows.
+      auto& ram = MegaDrive::cpu.ram;
+      static_assert(sizeof(*ram.data()) == 2);
+      if (!mdn::blocked && ram.size() == 32768)
+        achievements.frame({reinterpret_cast<const std::uint8_t*>(ram.data()), 65536});
+#endif
       if (session.host.frames % 60 == 0)
         session.saveState();
     }
