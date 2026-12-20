@@ -56,7 +56,7 @@ python scripts/megadrive.py play "game.md"
 
 Use your own file path. Run `python scripts/megadrive.py --help` for additional profiles and options.
 
-To build with RetroAchievements on Windows, install the [optional SDK](https://github.com/fabegalo/native-achievements/tree/87c18d346c17f536ff9e6bc3bf70f8bc89333c6b), configure CMake with `-DNativeAchievements_DIR=<SDK folder>` and sign in under Settings. Casual mode supports compatible cartridges. It excludes Mega-CD, 32X and SRAM.
+To build with RetroAchievements on Windows, install the [optional SDK](https://github.com/fabegalo/native-achievements/tree/763629eaa593b8c5160abe68c8002cc2ad17c0ee), configure CMake with `-DNativeAchievements_DIR=<SDK folder>` and sign in under Settings. Casual mode supports compatible cartridges. It excludes Mega-CD, 32X and SRAM.
 
 </details>
 
