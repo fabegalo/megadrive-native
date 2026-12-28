@@ -12,7 +12,7 @@ Prepare cartuchos de Mega Drive (Genesis) e 32X ou discos de Mega-CD offline e e
 ## Download e instalação
 
 1. Baixe o [pacote para Windows](https://github.com/fabegalo/megadrive-native/releases), compare o SHA-256 com o valor publicado e extraia o arquivo para uma pasta sua. Os binários não têm assinatura digital.
-2. Abra o `megadrive-native.exe` e confira **Configurações → Ferramentas de preparação**. No Windows 10/11, instale as [C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 2022 ou mais recentes com *Desenvolvimento para desktop com C++* e *Ferramentas do Clang C++ para Windows*. Para jogar, é preciso uma saída de áudio.
+2. Abra o megadrive-native.exe. O pacote inclui Python, CMake e Ninja. Ao preparar o primeiro jogo, confirme a configuração dos componentes Microsoft que faltarem. A sessão requer uma saída de áudio.
 3. Em **Biblioteca**, adicione seu cartucho descompactado `.md`, `.gen`, `.bin` ou `.32x`, ou um arquivo `.cue` com as faixas `BINARY`. Para Mega-CD e 32X, adicione os arquivos de inicialização do seu aparelho em **BIOS**. Jogos e firmware não acompanham o pacote.
 4. Clique em **Preparar** e depois em **Jogar**. A primeira compilação pode levar alguns minutos. Escolha o controle de três ou seis botões em **Configurações → Controles**. Feche a janela da sessão para gravar os dados salvos.
 

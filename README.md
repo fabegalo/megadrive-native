@@ -12,7 +12,7 @@ Prepare a Mega Drive (Genesis) or 32X cartridge or a Mega-CD disc offline, then 
 ## Download and install
 
 1. Get the [Windows package](https://github.com/fabegalo/megadrive-native/releases), compare its SHA-256 with the published digest and extract it to a folder you own. The binaries are unsigned.
-2. Open `megadrive-native.exe` and check **Settings → Preparation tools**. On Windows 10/11, install [C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 2022 or later with *Desktop development with C++* and *C++ Clang tools for Windows*. Interactive play needs audio output.
+2. Open megadrive-native.exe. Python, CMake and Ninja are included. When preparing the first game, approve setup of missing Microsoft components. Interactive play needs audio output.
 3. In **Library**, add your raw `.md`, `.gen`, `.bin` or `.32x` cartridge, or a `.cue` file with its `BINARY` tracks. For Mega-CD and 32X, add your own boot images in **BIOS**. Games and firmware are not included.
 4. Choose **Prepare**, then **Play**. The first build can take several minutes. Select a three- or six-button pad in **Settings → Controls**. Close the session window to write the save.
 
