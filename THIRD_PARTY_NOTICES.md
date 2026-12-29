@@ -64,7 +64,7 @@ Tool archives are downloaded from their official releases and checked against th
 pins in [deps.lock.json](deps.lock.json); SDL 3 is built in CI from its pinned source archive. The Qt libraries are separate DLLs/shared objects
 beside the launcher and can be replaced by a compatible Qt build; Qt sources are obtainable
 from the URLs in `SOURCES.txt`. Packages do not contain the Microsoft C++ Build Tools,
-Windows SDK or LLVM; users install them to prepare games. Packages never contain games,
+Windows SDK or LLVM. Packages never contain games,
 BIOS, firmware, saves, captured RAM, compiler profiles or generated translations;
 `scripts/verify_package.py` refuses them.
 
@@ -86,3 +86,7 @@ Cover images are optional downloads and remain the property of their respective 
 The same index includes [32X records](https://github.com/libretro/libretro-database/blob/ebd053693daaf0b355afad39ef9a0d4d0c892f2f/metadat/no-intro/Sega%20-%2032X.dat)
 matched to [32X](https://github.com/libretro-thumbnails/Sega_-_32X) box art, and regional names from
 [Mega-CD](https://github.com/libretro-thumbnails/Sega_-_Mega-CD_-_Sega_CD).
+
+## Windows compiler
+
+Windows builds and first preparation use [LLVM 23.1.7](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7) under Apache-2.0 with LLVM exceptions. The bootstrap verifies the official archive against the SHA-256 in [deps.lock.json](deps.lock.json) before extracting its tools and headers.

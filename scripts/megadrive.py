@@ -209,8 +209,14 @@ def configure(build):
     """A build directory without a CMake cache (first preparation) is configured with Ninja and Clang."""
     import shutil
     options = package_options(build)
+    if os.name == 'nt':
+        import bootstrap_llvm
+        cc = cxx = bootstrap_llvm.compiler()
+        if '--fresh' not in options:
+            options += bootstrap_llvm.cache_options(build, 'megadrive-native')
+    else:
+        cc, cxx = 'clang', 'clang++'
     if (build/'CMakeCache.txt').is_file() and '--fresh' not in options:return
-    cc,cxx=('clang-cl','clang-cl') if os.name=='nt' else ('clang','clang++')
     missing=[tool for tool in ('ninja',cxx) if not shutil.which(tool)]
     if missing:raise ValueError('Missing preparation tools: '+', '.join(missing)+' (see Requirements in the README)')
     run([cmake(),'-S',ROOT,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER='+cc,'-DCMAKE_CXX_COMPILER='+cxx,'-DPython3_EXECUTABLE='+sys.executable,*options])

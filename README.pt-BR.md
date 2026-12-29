@@ -13,7 +13,7 @@ Prepare cartuchos de Mega Drive (Genesis) e 32X ou discos de Mega-CD offline e e
 ## Download e instalação
 
 1. Baixe o [pacote para Windows](https://github.com/fabegalo/megadrive-native/releases), compare o SHA-256 com o valor publicado e extraia o arquivo para uma pasta sua. Os binários não têm assinatura digital.
-2. Abra o megadrive-native.exe. O pacote inclui Python, CMake e Ninja. Ao preparar o primeiro jogo, confirme a configuração dos componentes Microsoft que faltarem. A sessão requer uma saída de áudio.
+2. Abra o megadrive-native.exe. O pacote inclui Python, CMake e Ninja. A primeira preparação baixa e verifica o LLVM 23.1.7 no Windows. Ao preparar o primeiro jogo, confirme a configuração dos componentes Microsoft que faltarem. A sessão requer uma saída de áudio.
 3. Em **Biblioteca**, adicione seu cartucho descompactado `.md`, `.gen`, `.bin` ou `.32x`, ou um arquivo `.cue` com as faixas `BINARY`. Para Mega-CD e 32X, adicione os arquivos de inicialização do seu aparelho em **BIOS**. Jogos e firmware não acompanham o pacote.
 4. Clique em **Preparar** e depois em **Jogar**. A primeira compilação pode levar alguns minutos. Escolha o controle de três ou seis botões em **Configurações → Controles**. Feche a janela da sessão para gravar os dados salvos.
 
@@ -45,12 +45,12 @@ Campanhas completas e controles físicos ainda precisam de validação. Windows 
 <details>
 <summary>Windows x64 · ferramentas e comandos</summary>
 
-Use o terminal de desenvolvedor x64 com Git, Python 3.10+, CMake 3.24+, Ninja, Clang com C++20, Windows SDK e bibliotecas do MSVC. O launcher desktop é opcional.
+Use o terminal de desenvolvedor x64 com Git, Python 3.10+, CMake 3.24+, Ninja, Windows SDK e bibliotecas do MSVC. O CMake baixa e verifica o LLVM 23.1.7 automaticamente. O launcher desktop é opcional.
 
 ```powershell
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 3
 ctest --test-dir build --output-on-failure
 python scripts/megadrive.py import "game.md"

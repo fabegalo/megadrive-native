@@ -22,7 +22,8 @@ FORBIDDEN_SUFFIXES = {'.gen', '.smd', '.bin', '.32x', '.cue', '.iso', '.chd', '.
 FORBIDDEN_PARTS = {'.local', 'content', '.git', 'aot', 'discovery', 'state', 'catalog', 'cold-empty',
                    'playable', 'pgo', 'validation', 'bios', 'roms', 'discs'}
 REQUIRED = ['VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'README.pt-BR.md', 'CMakeLists.txt',
-            'deps.lock.json', 'scripts/megadrive.py', 'scripts/update.py', 'scripts/adapt.py', 'launcher/probe.py',
+            'deps.lock.json', 'scripts/megadrive.py', 'scripts/update.py', 'scripts/bootstrap_llvm.py', 'scripts/windows_llvm.cmake',
+            'scripts/prepare_windows.py', 'scripts/adapt.py', 'launcher/probe.py',
             'external/ares/LICENSE', 'external/ares-source.json']
 
 

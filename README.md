@@ -13,7 +13,7 @@ Prepare a Mega Drive (Genesis) or 32X cartridge or a Mega-CD disc offline, then 
 ## Download and install
 
 1. Get the [Windows package](https://github.com/fabegalo/megadrive-native/releases), compare its SHA-256 with the published digest and extract it to a folder you own. The binaries are unsigned.
-2. Open megadrive-native.exe. Python, CMake and Ninja are included. When preparing the first game, approve setup of missing Microsoft components. Interactive play needs audio output.
+2. Open megadrive-native.exe. Python, CMake and Ninja are included. The first preparation downloads and verifies LLVM 23.1.7 on Windows. When preparing the first game, approve setup of missing Microsoft components. Interactive play needs audio output.
 3. In **Library**, add your raw `.md`, `.gen`, `.bin` or `.32x` cartridge, or a `.cue` file with its `BINARY` tracks. For Mega-CD and 32X, add your own boot images in **BIOS**. Games and firmware are not included.
 4. Choose **Prepare**, then **Play**. The first build can take several minutes. Select a three- or six-button pad in **Settings → Controls**. Close the session window to write the save.
 
@@ -45,12 +45,12 @@ Full campaigns and physical controllers remain unverified. Windows ARM64, Linux 
 <details>
 <summary>Windows x64 · toolchain and commands</summary>
 
-Use an x64 developer shell with Git, Python 3.10+, CMake 3.24+, Ninja, Clang with C++20, the Windows SDK and MSVC libraries. The desktop launcher is optional.
+Use an x64 developer shell with Git, Python 3.10+, CMake 3.24+, Ninja, the Windows SDK and MSVC libraries. CMake downloads and verifies LLVM 23.1.7 automatically. The desktop launcher is optional.
 
 ```powershell
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 3
 ctest --test-dir build --output-on-failure
 python scripts/megadrive.py import "game.md"

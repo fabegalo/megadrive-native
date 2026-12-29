@@ -59,6 +59,9 @@ def main():
     rom.write_bytes(cartridge(1024 * 1024, sram_program(), sram=(0x200001, 0x203fff), title='MDN PACKAGE FIXTURE'))
     run('import', str(rom))
     prepared = Path(next(line for line in run('prepare', str(rom)).stdout.splitlines() if line.startswith('Prepared:')).split(':', 1)[1].strip())
+    if os.name == 'nt':
+        import bootstrap_llvm
+        assert not bootstrap_llvm.cache_options(data / 'build', 'megadrive-native'), 'AOT used a different compiler'
     assert prepared.is_relative_to(data), 'preparation must live in the data folder'
     machine = data / 'build' / ('mdn-machine.exe' if os.name == 'nt' else 'mdn-machine')
     check_achievements(machine)

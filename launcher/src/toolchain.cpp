@@ -89,12 +89,6 @@ QProcessEnvironment developer_environment(QString* source) {
         if (split > 0) env.insert(line.left(split), line.mid(split + 1));
     }
     if (env.isEmpty()) return {};
-    // VsDevCmd does not put Visual Studio's own Clang ("C++ Clang tools") on PATH;
-    // add it as Visual Studio's CMake integration does.
-    const QString llvm = QDir(env.value(QStringLiteral("VCINSTALLDIR"))).filePath(
-        arch == QLatin1String("arm64") ? QStringLiteral("Tools/Llvm/ARM64/bin") : QStringLiteral("Tools/Llvm/x64/bin"));
-    if (QFileInfo::exists(QDir(llvm).filePath(QStringLiteral("clang-cl.exe"))))
-        env.insert(QStringLiteral("PATH"), QDir::toNativeSeparators(llvm) + QLatin1Char(';') + env.value(QStringLiteral("PATH")));
     *source = QDir::toNativeSeparators(script);
     return env;
 }
@@ -150,16 +144,11 @@ Toolchain detect_toolchain(const QString& python_override, const QString& dev_en
     Q_UNUSED(dev_environment)
 #endif
     // A release package carries pinned CMake and Ninja (and Python on Windows); they come first.
-    // An LLVM installed in its default Windows location is a fallback compiler.
     QStringList path = result.environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
     for (const auto& relative : {QStringLiteral("tools"), QStringLiteral("tools/cmake/bin")}) {
         const QString dir = QDir(root).filePath(relative);
         if (QFileInfo(dir).isDir()) path.prepend(QDir::toNativeSeparators(dir));
     }
-#ifdef Q_OS_WIN
-    const QString llvm = QDir(result.environment.value(QStringLiteral("ProgramFiles"))).filePath(QStringLiteral("LLVM/bin"));
-    if (QFileInfo::exists(QDir(llvm).filePath(QStringLiteral("clang-cl.exe")))) path.append(QDir::toNativeSeparators(llvm));
-#endif
     result.environment.insert(QStringLiteral("PATH"), path.join(QDir::listSeparator()));
     // Python: an explicit choice, else the usual launchers. The version check also
     // rejects the Windows Store alias, which exists on PATH but is not Python.

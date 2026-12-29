@@ -283,7 +283,7 @@
   "Welcome back": "Bem-vindo de volta",
   "Welcome to %1": "Bem-vindo ao %1",
   "What this launcher does": "O que este launcher faz",
-  "When CMake, Ninja or clang-cl are not on PATH, use the newest Visual Studio C++ installation (VsDevCmd).": "Quando CMake, Ninja ou clang-cl não estão no PATH, usa a instalação C++ mais recente do Visual Studio (VsDevCmd).",
+  "Use Visual Studio for the C++ libraries and Windows SDK. Preparation downloads and verifies LLVM automatically.": "Usa o Visual Studio para as bibliotecas C++ e o SDK do Windows. A preparação baixa e verifica o LLVM automaticamente.",
   "Your library is empty": "Sua biblioteca está vazia",
   "Your own dumps, referenced in place": "Seus próprios dumps, referenciados no lugar",
   "“%1” is a BIOS revision no Mega-CD profile has qualified (Model 1 and Model 2 CD2 boot ROMs are accepted).": "“%1” é uma revisão de BIOS que nenhum perfil do Mega-CD qualificou (são aceitas as boot ROMs Model 1 e Model 2 CD2).",

@@ -141,7 +141,7 @@ QStringList default_folders() { return {QStringLiteral("content/roms"), QStringL
 QStringList build_tools(bool configured) {
     if (configured) return {QStringLiteral("cmake")};
 #ifdef Q_OS_WIN
-    return {QStringLiteral("cmake"), QStringLiteral("ninja"), QStringLiteral("clang-cl")};
+    return {QStringLiteral("cmake"), QStringLiteral("ninja")};
 #else
     return {QStringLiteral("cmake"), QStringLiteral("ninja"), QStringLiteral("clang++")};
 #endif

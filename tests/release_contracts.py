@@ -134,7 +134,9 @@ def package_verifier():
         version = '0.1.0-alpha.2'
         files = {'VERSION': version + '\n', 'LICENSE': 'BSD', 'THIRD_PARTY_NOTICES.md': '', 'README.md': '',
                  'README.pt-BR.md': '', 'CMakeLists.txt': '', 'deps.lock.json': '{}', 'scripts/megadrive.py': '',
-                 'scripts/update.py': '', 'scripts/adapt.py': '', 'launcher/probe.py': '',
+                 'scripts/update.py': '',
+                 'scripts/bootstrap_llvm.py': '', 'scripts/windows_llvm.cmake': '', 'scripts/prepare_windows.py': '',
+                 'scripts/adapt.py': '', 'launcher/probe.py': '',
                  'external/ares/LICENSE': 'ISC', 'external/ares-source.json': '{}'}
         for name, text in files.items():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
