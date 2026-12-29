@@ -16,6 +16,8 @@ Prepare a Mega Drive (Genesis) or 32X cartridge or a Mega-CD disc offline, then 
 3. In **Library**, add your raw `.md`, `.gen`, `.bin` or `.32x` cartridge, or a `.cue` file with its `BINARY` tracks. For Mega-CD and 32X, add your own boot images in **BIOS**. Games and firmware are not included.
 4. Choose **Prepare**, then **Play**. The first build can take several minutes. Select a three- or six-button pad in **Settings → Controls**. Close the session window to write the save.
 
+The launcher looks up missing covers on Libretro and caches them for offline use. Local images take priority. Disable downloads in **Settings**. For Mega-CD, use the regional catalog name for the CUE file.
+
 **RetroAchievements** is optional in new Windows packages. Sign in under **Settings → RetroAchievements → Account** for casual mode on supported cartridges. Preparation uses the bundled library.
 
 ## Compatibility by system

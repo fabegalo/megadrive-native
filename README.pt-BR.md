@@ -16,6 +16,8 @@ Prepare cartuchos de Mega Drive (Genesis) e 32X ou discos de Mega-CD offline e e
 3. Em **Biblioteca**, adicione seu cartucho descompactado `.md`, `.gen`, `.bin` ou `.32x`, ou um arquivo `.cue` com as faixas `BINARY`. Para Mega-CD e 32X, adicione os arquivos de inicialização do seu aparelho em **BIOS**. Jogos e firmware não acompanham o pacote.
 4. Clique em **Preparar** e depois em **Jogar**. A primeira compilação pode levar alguns minutos. Escolha o controle de três ou seis botões em **Configurações → Controles**. Feche a janela da sessão para gravar os dados salvos.
 
+O launcher busca as capas que faltam no Libretro e as guarda para uso offline. Imagens locais têm prioridade. Você pode desativar os downloads em **Configurações**. No Mega-CD, use o nome regional do catálogo no arquivo CUE.
+
 **RetroAchievements** é opcional nos novos pacotes Windows. Entre em **Configurações → RetroAchievements → Conta** para usar o modo casual em cartuchos compatíveis. A preparação já inclui a biblioteca.
 
 ## Compatibilidade por sistema

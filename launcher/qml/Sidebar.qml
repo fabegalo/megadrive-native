@@ -56,12 +56,18 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 1
                 Text {
+                    width: parent.width
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 10
                     text: Launcher.brand.name
                     color: Theme.text
                     font.pixelSize: 18
                     font.weight: Font.Bold
                 }
                 Text {
+                    width: parent.width
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 10
                     text: qsTr("Desktop launcher")
                     color: Theme.textFaint
                     font.pixelSize: Theme.captionSize

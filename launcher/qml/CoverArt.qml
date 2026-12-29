@@ -2,7 +2,7 @@ import QtQuick
 import NativeLauncher
 import NativeLauncher.Backend
 
-// Local artwork when the user has some, otherwise a generated game case: black
+// Local or cached artwork, with a generated game case fallback: black
 // plastic, a band coloured by system and a title panel derived from the title.
 // Original artwork only; it does not reproduce any retail packaging.
 Item {
@@ -169,7 +169,7 @@ Item {
         visible: art.hasImage
         source: art.cover
         asynchronous: true
-        fillMode: Image.PreserveAspectCrop
+        fillMode: Image.PreserveAspectFit
         sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
         smooth: true
         mipmap: true

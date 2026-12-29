@@ -74,3 +74,15 @@ The launcher and prepared sessions use [NativeAchievements](https://github.com/f
 (BSD-3-Clause) and [rcheevos v12.5.0](https://github.com/RetroAchievements/rcheevos/tree/1433173220a7eaede6a9ed7a18e94117be1821e0)
 (MIT). Windows packages include both notices in
 `tools/achievements/LICENSE-native-achievements.txt` and `tools/achievements/LICENSE-rcheevos.txt`.
+
+## Cartridge cover index
+
+The launcher embeds a separate [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+index derived from [No-Intro and libretro-database contributors](https://github.com/libretro/libretro-database/blob/ebd053693daaf0b355afad39ef9a0d4d0c892f2f/metadat/no-intro/Sega%20-%20Mega%20Drive%20-%20Genesis.dat).
+It pairs cartridge checksums with matching regional filenames in
+[Libretro Thumbnails](https://github.com/libretro-thumbnails/Sega_-_Mega_Drive_-_Genesis).
+Cover images are optional downloads and remain the property of their respective owners.
+
+The same index includes [32X records](https://github.com/libretro/libretro-database/blob/ebd053693daaf0b355afad39ef9a0d4d0c892f2f/metadat/no-intro/Sega%20-%2032X.dat)
+matched to [32X](https://github.com/libretro-thumbnails/Sega_-_32X) box art, and regional names from
+[Mega-CD](https://github.com/libretro-thumbnails/Sega_-_Mega-CD_-_Sega_CD).
