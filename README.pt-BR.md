@@ -5,8 +5,9 @@
 Prepare cartuchos de Mega Drive (Genesis) e 32X ou discos de Mega-CD offline e execute o código nativamente no computador.
 
 <p align="center">
-  <img src="docs/launcher-library.png" width="760" alt="Biblioteca do launcher com quatro títulos de teste para 32X, Mega-CD e Mega Drive" /><br />
-  <sub>Launcher no Windows x64 · Quatro itens de teste importados na biblioteca, antes da preparação.</sub>
+  <img src="docs/assets/golden-axe.png" width="320" height="240" alt="Guerreiro com espada na trilha da floresta em Golden Axe" />
+  <img src="docs/launcher-library.png" width="380" alt="Biblioteca do launcher com as capas de Golden Axe, Mortal Kombat II e Sonic CD" /><br />
+  <sub>Golden Axe · Cena do jogo e biblioteca do launcher no Windows antes da preparação.</sub>
 </p>
 
 ## Download e instalação
