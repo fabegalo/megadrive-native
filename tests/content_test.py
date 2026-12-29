@@ -47,7 +47,15 @@ class ContentTests(unittest.TestCase):
                     self.assertIn('--fresh', pipeline.package_options(build))
                     self.assertNotEqual(original, pipeline.achievement_inputs(build))
                 platform.name = 'posix'
-                self.assertEqual(pipeline.achievement_inputs(build), {})
+                with patch.object(pipeline, 'ROOT', install):
+                    with self.assertRaises(FileNotFoundError):
+                        pipeline.achievement_inputs(build)
+                    archive = bundled / 'lib/libNativeAchievements.a'
+                    archive.write_bytes(b'posix')
+                    identity = pipeline.achievement_inputs(build)
+                    self.assertIn('lib/libNativeAchievements.a', identity)
+                    archive.write_bytes(b'changed')
+                    self.assertNotEqual(identity, pipeline.achievement_inputs(build))
 
     def test_compiler_feedback_is_part_of_native_identity(self):
         for option in ('-fprofile-instr-use','-fprofile-sample-use','-fprofile-use'):

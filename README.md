@@ -18,7 +18,7 @@ Prepare a Mega Drive (Genesis) or 32X cartridge or a Mega-CD disc offline, then 
 
 The launcher looks up missing covers on Libretro and caches them for offline use. Local images take priority. Disable downloads in **Settings**. For Mega-CD, use the regional catalog name for the CUE file.
 
-**RetroAchievements** is optional in new Windows packages. Sign in under **Settings → RetroAchievements → Account** for casual mode on supported cartridges. Preparation uses the bundled library.
+**RetroAchievements** is optional in launcher builds for Windows, Linux and macOS. Sign in under **Settings → RetroAchievements → Account** for casual mode on supported cartridges. Preparation uses the bundled library.
 
 ## Compatibility by system
 
@@ -58,7 +58,7 @@ python scripts/megadrive.py play "game.md"
 
 Use your own file path. Run `python scripts/megadrive.py --help` for additional profiles and options.
 
-To build with RetroAchievements on Windows, install the [optional SDK](https://github.com/fabegalo/native-achievements/tree/763629eaa593b8c5160abe68c8002cc2ad17c0ee), configure CMake with `-DNativeAchievements_DIR=<SDK folder>` and sign in under Settings. Casual mode supports compatible cartridges. It excludes Mega-CD, 32X and SRAM.
+To build with RetroAchievements, install the [optional SDK](https://github.com/fabegalo/native-achievements/tree/42862c413ccb1176c8495c46a29fd45ae7f65c5a), configure CMake with `-DNativeAchievements_DIR=<SDK folder>` and sign in under Settings. Casual mode supports compatible cartridges. It excludes Mega-CD, 32X and SRAM.
 
 </details>
 

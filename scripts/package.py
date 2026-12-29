@@ -26,7 +26,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import compute_version  # noqa: E402
-from verify_package import ACHIEVEMENT_FILES, verify  # noqa: E402
+from verify_package import achievement_files, verify  # noqa: E402
 
 PLATFORMS = [f'{system}-{arch}' for system in ('windows', 'linux', 'macos') for arch in ('x64', 'arm64')]
 # Platforms whose packaged sessions ran with original software on real hardware (docs/evidence.md).
@@ -126,11 +126,11 @@ def project_sources(output):
 X64_ONLY = {'vcruntime140_1.dll'}
 
 
-def bundle_achievements(output, values):
+def bundle_achievements(output, values, target):
     sdk = values.get('NativeAchievements_DIR')
     if not sdk or not Path(sdk).is_absolute():
-        raise ValueError('configure the Windows launcher with the Release NativeAchievements SDK')
-    for file in ACHIEVEMENT_FILES:
+        raise ValueError('configure the launcher with the Release NativeAchievements SDK')
+    for file in achievement_files(target):
         copy(Path(sdk) / file, output / 'tools/achievements' / file)
 
 
@@ -325,8 +325,7 @@ def main():
     (output / 'VERSION').write_text(version + '\n', encoding='utf-8', newline='\n')
     export_ares(output)
     qt_version = deploy_qt(build, output, values, target)
-    if host == 'windows':
-        bundle_achievements(output, values)
+    bundle_achievements(output, values, target)
     tools = windows_runtime(output, target.split('-')[1], args.cache) if host == 'windows' else {}
     qt_licenses(output, args.cache)
     if args.sdl3 and host != 'windows':

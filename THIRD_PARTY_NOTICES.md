@@ -68,11 +68,11 @@ Windows SDK or LLVM; users install them to prepare games. Packages never contain
 BIOS, firmware, saves, captured RAM, compiler profiles or generated translations;
 `scripts/verify_package.py` refuses them.
 
-## RetroAchievements (Windows)
+## RetroAchievements
 
-The launcher and prepared sessions use [NativeAchievements](https://github.com/fabegalo/native-achievements/tree/763629eaa593b8c5160abe68c8002cc2ad17c0ee)
+The launcher and prepared sessions use [NativeAchievements](https://github.com/fabegalo/native-achievements/tree/42862c413ccb1176c8495c46a29fd45ae7f65c5a)
 (BSD-3-Clause) and [rcheevos v12.5.0](https://github.com/RetroAchievements/rcheevos/tree/1433173220a7eaede6a9ed7a18e94117be1821e0)
-(MIT). Windows packages include both notices in
+(MIT). Desktop packages include both notices in
 `tools/achievements/LICENSE-native-achievements.txt` and `tools/achievements/LICENSE-rcheevos.txt`.
 
 ## Cartridge cover index

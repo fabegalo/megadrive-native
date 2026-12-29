@@ -18,7 +18,7 @@ Prepare cartuchos de Mega Drive (Genesis) e 32X ou discos de Mega-CD offline e e
 
 O launcher busca as capas que faltam no Libretro e as guarda para uso offline. Imagens locais têm prioridade. Você pode desativar os downloads em **Configurações**. No Mega-CD, use o nome regional do catálogo no arquivo CUE.
 
-**RetroAchievements** é opcional nos novos pacotes Windows. Entre em **Configurações → RetroAchievements → Conta** para usar o modo casual em cartuchos compatíveis. A preparação já inclui a biblioteca.
+**RetroAchievements** é opcional no launcher para Windows, Linux e macOS. Entre em **Configurações → RetroAchievements → Conta** para usar o modo casual em cartuchos compatíveis. A preparação já inclui a biblioteca.
 
 ## Compatibilidade por sistema
 
@@ -58,7 +58,7 @@ python scripts/megadrive.py play "game.md"
 
 Use o caminho do seu arquivo. Consulte `python scripts/megadrive.py --help` para ver os demais perfis e opções.
 
-Para compilar com RetroAchievements no Windows, instale o [SDK opcional](https://github.com/fabegalo/native-achievements/tree/763629eaa593b8c5160abe68c8002cc2ad17c0ee), configure o CMake com `-DNativeAchievements_DIR=<pasta do SDK>` e entre na conta em Configurações. O modo casual funciona com cartuchos compatíveis. Ficam de fora Mega-CD, 32X e SRAM.
+Para compilar com RetroAchievements, instale o [SDK opcional](https://github.com/fabegalo/native-achievements/tree/42862c413ccb1176c8495c46a29fd45ae7f65c5a), configure o CMake com `-DNativeAchievements_DIR=<pasta do SDK>` e entre na conta em Configurações. O modo casual funciona com cartuchos compatíveis. Ficam de fora Mega-CD, 32X e SRAM.
 
 </details>
 

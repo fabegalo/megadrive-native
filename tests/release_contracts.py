@@ -13,7 +13,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import update  # noqa: E402
-from verify_package import blob, verify, verify_ares_export  # noqa: E402
+from verify_package import achievement_files, blob, verify, verify_ares_export  # noqa: E402
 
 
 def expect_error(function, text):
@@ -147,14 +147,21 @@ def package_verifier():
                                    and '__pycache__' not in p.parts})
             (root / 'package-manifest.json').write_text(json.dumps(manifest))
         seal()
-        verify(root)
-        # An internally consistent archive can still omit the SDK or its notices.
-        manifest = root / 'package-manifest.json'
-        candidate = json.loads(manifest.read_text())
-        candidate['platform'] = 'windows-x64'
-        manifest.write_text(json.dumps(candidate))
+        # An internally consistent package still needs the target SDK and a linked launcher.
         expect_error(lambda: verify(root), 'tools/achievements/LICENSE-native-achievements.txt')
+        assert 'lib/NativeAchievements.lib' in achievement_files('windows-arm64')
+        assert 'lib/libNativeAchievements.a' in achievement_files('macos-x64')
+        for name in achievement_files('linux-x64'):
+            path = root / 'tools/achievements' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'sdk')
+        launcher = root / 'megadrive-native'
+        launcher.write_bytes(b'no adapter')
         seal()
+        expect_error(lambda: verify(root), 'RetroAchievements adapter missing')
+        launcher.write_bytes(b'RetroAchievements - sync failed')
+        seal()
+        verify(root)
         (root / 'scripts/__pycache__').mkdir()
         (root / 'scripts/__pycache__/megadrive.pyc').write_bytes(b'')
         verify(root)  # bytecode caches are not package content
