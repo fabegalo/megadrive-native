@@ -106,7 +106,7 @@ add_test(NAME release-contracts COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT
 endif()
 # Desktop launcher (Qt 6): a front end over scripts/megadrive.py that links no hardware
 # or AOT code. AUTO builds it when Qt is found, so headless builds need no GUI stack.
-set(MDN_LAUNCHER AUTO CACHE STRING "Desktop launcher: AUTO (when Qt 6.4+ is found), ON (require Qt) or OFF")
+set(MDN_LAUNCHER AUTO CACHE STRING "Desktop launcher: AUTO (when the pinned Qt is found), ON (require Qt) or OFF")
 set_property(CACHE MDN_LAUNCHER PROPERTY STRINGS AUTO ON OFF)
 if(NOT MDN_LAUNCHER STREQUAL "OFF" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/CMakeLists.txt")
   add_subdirectory(launcher)

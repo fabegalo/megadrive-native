@@ -118,7 +118,17 @@ def verify(root):
         name = 'tools/achievements/' + file
         if name not in manifest['files'] or name in links or not (root / name).stat().st_size:
             raise ValueError('required package file missing: ' + name)
-    version = json.loads((root / 'deps.lock.json').read_bytes())['release_tools'][manifest['platform']]['cmake']['version']
+    tools = json.loads((root / 'deps.lock.json').read_bytes())['release_tools']
+    qt_version = json.loads((root / 'scripts/qt.lock.json').read_bytes())['version']
+    if manifest.get('qt_version') != qt_version:
+        raise ValueError('Qt version differs from the lock')
+    sources = (root / 'licenses/Qt/SOURCES.txt').read_text(encoding='utf-8')
+    for module, entry in tools['qt_sources'].items():
+        if (not entry['url'].endswith(f'/{module}-everywhere-src-{qt_version}.tar.xz')
+                or f"{entry['url']}\n  sha256 {entry['sha256']}" not in sources
+                or not (root / 'licenses/Qt' / module / 'LGPL-3.0-only.txt').is_file()):
+            raise ValueError('missing or mismatched Qt source notice or license: ' + module)
+    version = tools[manifest['platform']]['cmake']['version']
     if manifest.get('bundled_tools', {}).get('cmake') != version:
         raise ValueError('CMake version differs from the lock')
     exe = 'cmake.exe' if manifest['platform'].startswith('windows-') else 'cmake'

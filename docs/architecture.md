@@ -440,8 +440,12 @@ retimes host audio, device clocks or generated samples. Its default remains zero
 
 ## Desktop management frontend
 
-launcher/ is a Qt 6 Quick application (C++20, QML) built when Qt 6.4+ is found
+launcher/ is a Qt 6 Quick application (C++20, QML) built when Qt 6.12.1 is found
 (MDN_LAUNCHER=AUTO|ON|OFF) or on its own. It links no hardware or AOT code.
+The Qt launcher requires macOS 14.4 or newer on both Intel and Apple Silicon.
+Run `python scripts/bootstrap_qt.py windows-x64 --root .local/qt --cache .local/release-cache`
+with the target from the CI matrix. Set CMake's `CMAKE_PREFIX_PATH` to the printed
+`QT_PREFIX` and, on Windows ARM64, `QT_HOST_PATH` to `QT_HOST`.
 Identification runs launcher/probe.py, which imports scripts/megadrive.py's
 inspect and inspect_disc and prints one JSON record per file without writing.
 Prepare and Play start one CLI process at a time with the selected Mega-CD BIOS

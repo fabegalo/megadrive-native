@@ -140,6 +140,20 @@ def cmake_bootstrap():
         assert not list((root / '.local/toolchains').glob('cmake-*'))
 
 
+def qt_bootstrap():
+    with tempfile.TemporaryDirectory() as directory:
+        cache = Path(directory)
+        kit = json.loads((ROOT / 'scripts/qt.lock.json').read_bytes())['kits']['windows-x64']
+        # Keep the negative control offline on every host, including those with no extractor.
+        archive = cache / next(iter(kit.values()))['url'].rsplit('/', 1)[1]
+        archive.write_bytes(b'invalid')
+        run = subprocess.run([sys.executable, str(ROOT / 'scripts/bootstrap_qt.py'), 'windows-x64',
+                              '--root', str(cache / 'qt'), '--cache', str(cache), '--offline'],
+                             capture_output=True, text=True)
+        assert run.returncode and 'SHA-256 mismatch' in run.stderr, run
+        assert not (cache / 'qt/windows-x64').exists()
+
+
 def package_verifier():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -151,14 +165,20 @@ def package_verifier():
                  'scripts/bootstrap_llvm.py': '', 'scripts/windows_llvm.cmake': '', 'scripts/prepare_windows.py': '',
                  'scripts/adapt.py': '', 'launcher/probe.py': '',
                  'external/ares/LICENSE': 'ISC', 'external/ares-source.json': '{}'}
+        files['scripts/qt.lock.json'] = (ROOT / 'scripts/qt.lock.json').read_text()
+        qt_version = json.loads(files['scripts/qt.lock.json'])['version']
+        sources = json.loads(files['deps.lock.json'])['release_tools']['qt_sources']
+        files['licenses/Qt/SOURCES.txt'] = ''.join(f"{p['url']}\n  sha256 {p['sha256']}\n" for p in sources.values())
+        for module in sources:
+            files[f'licenses/Qt/{module}/LGPL-3.0-only.txt'] = 'license'
         for name, text in files.items():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text, encoding='utf-8', newline='\n')
 
         pin = json.loads(files['deps.lock.json'])['release_tools']['linux-x64']['cmake']['version']
 
-        def seal():
-            manifest = dict(format=1, version=version, platform='linux-x64', bundled_tools={'cmake': pin},
+        def seal(qt=qt_version):
+            manifest = dict(format=1, version=version, qt_version=qt, platform='linux-x64', bundled_tools={'cmake': pin},
                             files={p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                    for p in root.rglob('*') if p.is_file() and p.name != 'package-manifest.json'
                                    and '__pycache__' not in p.parts})
@@ -172,6 +192,8 @@ def package_verifier():
             path = root / 'tools/achievements' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'sdk')
+        seal('0.0.0')
+        expect_error(lambda: verify(root), 'Qt version differs from the lock')
         seal()
         expect_error(lambda: verify(root), 'tools/cmake/bin/cmake')
         for name in ('tools/cmake/bin/cmake', 'licenses/CMake/LICENSE.rst',
@@ -233,7 +255,8 @@ if __name__ == '__main__':
     computed_version()
     ares_pin()
     cmake_bootstrap()
+    qt_bootstrap()
     package_verifier()
     adaptation_is_stable()
     archive_times()
-    print('PASS: computed version, channels, exported ares pin, pinned CMake, package verification, stable adaptation and archive times')
+    print('PASS: computed version, channels, exported ares pin, pinned CMake and Qt, package verification, stable adaptation and archive times')
