@@ -1,14 +1,13 @@
 """Stage a release package from a Release build; never publishes anything.
 
 The package holds the Qt launcher, the CLI and its offline AOT/preparation sources,
-the pinned ares subset (exported from Git with its blob identities), and on Windows
-the pinned Python, CMake and Ninja plus the Microsoft C++ runtime, and on Linux and
+the pinned ares subset (exported from Git with its blob identities), pinned CMake, on Windows
+the pinned Python and Ninja plus the Microsoft C++ runtime, and on Linux and
 macOS SDL 3 for the session window. Games, BIOS, firmware, saves, caches and generated
 translations are never included.
 """
 import argparse
 import configparser
-import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -27,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import compute_version  # noqa: E402
 from verify_package import achievement_files, verify  # noqa: E402
+from bootstrap_llvm import digest as sha  # noqa: E402
 
 PLATFORMS = [f'{system}-{arch}' for system in ('windows', 'linux', 'macos') for arch in ('x64', 'arm64')]
 # Platforms whose packaged sessions ran with original software on real hardware (docs/evidence.md).
@@ -41,11 +41,6 @@ ARES_PATHS = ['LICENSE', 'ares/ares', 'ares/md', 'ares/component', 'nall', 'libc
 SOURCES = ['CMakeLists.txt', 'deps.lock.json', 'LICENSE', 'README.md', 'README.pt-BR.md',
            'THIRD_PARTY_NOTICES.md', 'launcher/probe.py']
 SOURCE_DIRS = ['src', 'scripts', 'docs']
-
-
-def sha(path):
-    with open(path, 'rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def git(*args, cwd=ROOT, binary=False):
@@ -134,8 +129,43 @@ def bundle_achievements(output, values, target):
         copy(Path(sdk) / file, output / 'tools/achievements' / file)
 
 
+def stage_cmake(output, pin, cache, development=False):
+    """Keep the CLI, its runtime modules and vendor notices for this host."""
+    source = cached(pin, cache)
+    windows = source.suffix == '.zip'
+    suffix = '.exe' if windows else ''
+    binaries = {'bin/cmake' + suffix, 'bin/cmcldeps.exe'}
+    if development:
+        binaries.add('bin/ctest' + suffix)
+    module_dir = 'cmake-' + pin['version'].rsplit('.', 1)[0]
+    with (zipfile.ZipFile(source) if windows else tarfile.open(source)) as archive:
+        for item in archive.infolist() if windows else archive:
+            if (windows and item.is_dir()) or (not windows and not item.isfile()):
+                continue
+            parts = safe_member(item.filename if windows else item.name).parts[1:]
+            if parts[:2] == ('CMake.app', 'Contents'):
+                parts = parts[2:]
+            relative = PurePosixPath(*parts)
+            if relative.as_posix() in binaries or (parts[:2] == ('share', module_dir) and parts[2:3] != ('Help',)):
+                dest = output / 'tools/cmake' / relative
+            elif (parts[:1] == ('doc',) and 'html' not in parts and
+                  relative.name.lower().startswith(('copying', 'copyright', 'license', 'notice'))):
+                dest = output / 'licenses/CMake' / PurePosixPath(*parts[2:])
+            else:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with (archive.open(item) if windows else archive.extractfile(item)) as src, dest.open('wb') as out:
+                shutil.copyfileobj(src, out)
+            if not windows and item.mode & 0o111:
+                dest.chmod(0o755)
+    for name in ('bin/cmake' + suffix, f'share/{module_dir}/Modules/CMake.cmake'):
+        if not (output / 'tools/cmake' / name).is_file():
+            raise ValueError('Missing CMake archive member: ' + name)
+
+
+
 def windows_runtime(output, architecture, cache):
-    """Pinned Python/CMake/Ninja under tools/, and the Microsoft C++ runtime next to the launcher."""
+    """Pinned Python/Ninja under tools/, and the Microsoft C++ runtime next to the launcher."""
     pins = json.loads((ROOT / 'deps.lock.json').read_text())['release_tools']['windows-' + architecture]
     tools, licenses = output / 'tools', output / 'licenses'
     with zipfile.ZipFile(cached(pins['python'], cache)) as archive:
@@ -148,20 +178,6 @@ def windows_runtime(output, architecture, cache):
     pth = next((tools / 'python').glob('python3*._pth'))
     pth.write_text(pth.read_text(encoding='utf-8').rstrip('\n') + '\n../../scripts\n', encoding='utf-8')
     copy(tools / 'python/LICENSE.txt', licenses / 'Python/LICENSE.txt')
-    with zipfile.ZipFile(cached(pins['cmake'], cache)) as archive:
-        for item in archive.infolist():
-            relative = PurePosixPath(*safe_member(item.filename).parts[1:])
-            if item.is_dir() or not relative.parts:
-                continue
-            # cmake.exe and its modules; the HTML/manual documentation is not needed to build.
-            if relative.as_posix() == 'bin/cmake.exe' or (relative.parts[:2] == ('share', 'cmake-3.31') and relative.parts[2:3] != ('Help',)):
-                target = tools / 'cmake' / relative
-            elif relative.parts[0] == 'doc' and 'html' not in relative.parts and relative.name.lower().startswith(('copying', 'copyright', 'license')):
-                target = licenses / 'CMake' / PurePosixPath(*relative.parts[2:])
-            else:
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(archive.read(item))
     with zipfile.ZipFile(cached(pins['ninja'], cache)) as archive:
         (tools / 'ninja.exe').write_bytes(archive.read('ninja.exe'))
     vswhere = Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -177,7 +193,7 @@ def windows_runtime(output, architecture, cache):
     redist = sorted(r for path in installs for r in Path(path).glob('Licenses/*/Redist.txt'))
     if redist:
         copy(redist[0], licenses / 'Microsoft/Redist.txt')
-    return {name: pins[name]['version'] for name in ('python', 'cmake', 'ninja')}
+    return {name: pins[name]['version'] for name in ('python', 'ninja')}
 
 
 def qt_licenses(output, cache):
@@ -329,6 +345,9 @@ def main():
     qt_version = deploy_qt(build, output, values, target)
     bundle_achievements(output, values, target)
     tools = windows_runtime(output, target.split('-')[1], args.cache) if host == 'windows' else {}
+    cmake_pin = json.loads((ROOT / 'deps.lock.json').read_bytes())['release_tools'][target]['cmake']
+    stage_cmake(output, cmake_pin, args.cache)
+    tools['cmake'] = cmake_pin['version']
     qt_licenses(output, args.cache)
     if 'ninja' in tools:
         notice = json.loads((ROOT / 'deps.lock.json').read_text())['release_tools']['ninja_license']

@@ -139,11 +139,11 @@ QStringList default_folders() { return {QStringLiteral("content/roms"), QStringL
 // A configured build directory's cache names its compiler and Ninja; the CLI configures
 // a new one (a release package's first preparation) with Ninja and Clang from PATH.
 QStringList build_tools(bool configured) {
-    if (configured) return {QStringLiteral("cmake")};
+    if (configured) return {};  // The CLI resolves its own verified CMake.
 #ifdef Q_OS_WIN
-    return {QStringLiteral("cmake"), QStringLiteral("ninja")};
+    return {QStringLiteral("ninja")};
 #else
-    return {QStringLiteral("cmake"), QStringLiteral("ninja"), QStringLiteral("clang++")};
+    return {QStringLiteral("ninja"), QStringLiteral("clang++")};
 #endif
 }
 QStringList file_filters() {

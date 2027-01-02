@@ -200,11 +200,10 @@ def inspect(path,profile='md-ntsc-u-no-tmss'):
 def run(args,**kw):
     print('+',subprocess.list2cmdline([str(x) for x in args]),flush=True)
     return subprocess.run([str(x) for x in args],check=True,**kw)
+@functools.cache
 def cmake():
-    import shutil
-    value=shutil.which('cmake')
-    if not value:raise ValueError('CMake not found: run from a C++ developer shell with CMake and Clang on PATH')
-    return value
+    from bootstrap_cmake import ensure_cmake
+    return ensure_cmake(ROOT)
 def configure(build):
     """A build directory without a CMake cache (first preparation) is configured with Ninja and Clang."""
     import shutil
@@ -216,7 +215,12 @@ def configure(build):
             options += bootstrap_llvm.cache_options(build, 'megadrive-native')
     else:
         cc, cxx = 'clang', 'clang++'
-    if (build/'CMakeCache.txt').is_file() and '--fresh' not in options:return
+    cache = build / 'CMakeCache.txt'
+    if cache.is_file() and '--fresh' not in options:
+        # Regenerate Ninja rules when their recorded CMake moved or changed version.
+        if 'CMAKE_COMMAND:INTERNAL=' + cmake().as_posix() not in cache.read_text(encoding='utf-8').splitlines():
+            run([cmake(), '-S', ROOT, '-B', build, *options])
+        return
     missing=[tool for tool in ('ninja',cxx) if not shutil.which(tool)]
     if missing:raise ValueError('Missing preparation tools: '+', '.join(missing)+' (see Requirements in the README)')
     run([cmake(),'-S',ROOT,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER='+cc,'-DCMAKE_CXX_COMPILER='+cxx,'-DPython3_EXECUTABLE='+sys.executable,*options])

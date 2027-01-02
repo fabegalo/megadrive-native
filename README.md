@@ -45,14 +45,16 @@ Full campaigns and physical controllers remain unverified. Windows ARM64, Linux 
 <details>
 <summary>Windows x64 · toolchain and commands</summary>
 
-Use an x64 developer shell with Git, Python 3.10+, CMake 3.24+, Ninja, the Windows SDK and MSVC libraries. CMake downloads and verifies LLVM 23.1.7 automatically. The desktop launcher is optional.
+Use an x64 developer shell with Git, Python 3.10+, Ninja, the Windows SDK and MSVC libraries. The bootstrap script verifies CMake 4.5.2 and CTest. CMake downloads and verifies LLVM 23.1.7 automatically. The desktop launcher is optional.
 
 ```powershell
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel 3
-ctest --test-dir build --output-on-failure
+$tools = python scripts/bootstrap_cmake.py
+if ($LASTEXITCODE) { throw "CMake bootstrap failed" }
+& "$tools/cmake" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+& "$tools/cmake" --build build --parallel 3
+& "$tools/ctest" --test-dir build --output-on-failure
 python scripts/megadrive.py import "game.md"
 python scripts/megadrive.py play "game.md"
 ```

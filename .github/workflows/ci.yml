@@ -107,6 +107,10 @@ jobs:
           [ -z "$icu" ] || fetch "qt.qt6.683.$kit" "$icu" "$prefix/lib"
           echo "QT_PREFIX=$prefix" >> "$GITHUB_ENV"
 
+      - name: Provision CMake and CTest from the release lock (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: python3 scripts/bootstrap_cmake.py --github-path --cache "$RUNNER_TEMP/release-cache"
+
       # SDL loads X11/Wayland/ALSA/PulseAudio/PipeWire at run time, so users need none of the -dev packages.
       - name: Build SDL 3 (pinned source, SHA-256 verified, Linux/macOS)
         if: runner.os != 'Windows'
@@ -185,6 +189,11 @@ jobs:
           "PATH=$llvm;$env:PATH" >> $env:GITHUB_ENV
           & "$llvm\clang-cl.exe" --version
           python -B tests/first_use.py
+
+      - name: Provision CMake and CTest after the developer shell (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python scripts/bootstrap_cmake.py --github-path --cache "$env:RUNNER_TEMP/release-cache"
 
       - name: Check out the NativeAchievements adapter
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

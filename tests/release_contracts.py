@@ -128,12 +128,25 @@ def ares_pin():
         expect_error(lambda: verify_ares_export(ares, revision), 'added or missing')
 
 
+def cmake_bootstrap():
+    from bootstrap_cmake import ensure_cmake, host
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        lock = ROOT / 'deps.lock.json'
+        (root / lock.name).write_bytes(lock.read_bytes())
+        pin = json.loads(lock.read_bytes())['release_tools'][host()]['cmake']
+        (root / pin['url'].rsplit('/', 1)[1]).write_bytes(b'invalid')
+        expect_error(lambda: ensure_cmake(root, root), 'hash mismatch')
+        assert not list((root / '.local/toolchains').glob('cmake-*'))
+
+
 def package_verifier():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         version = '0.1.0-alpha.2'
         files = {'VERSION': version + '\n', 'LICENSE': 'BSD', 'THIRD_PARTY_NOTICES.md': '', 'README.md': '',
-                 'README.pt-BR.md': '', 'CMakeLists.txt': '', 'deps.lock.json': '{}', 'scripts/megadrive.py': '',
+                 'README.pt-BR.md': '', 'CMakeLists.txt': '', 'deps.lock.json': (ROOT / 'deps.lock.json').read_text(),
+                 'scripts/bootstrap_cmake.py': '', 'scripts/megadrive.py': '',
                  'scripts/update.py': '',
                  'scripts/bootstrap_llvm.py': '', 'scripts/windows_llvm.cmake': '', 'scripts/prepare_windows.py': '',
                  'scripts/adapt.py': '', 'launcher/probe.py': '',
@@ -142,8 +155,10 @@ def package_verifier():
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text, encoding='utf-8', newline='\n')
 
+        pin = json.loads(files['deps.lock.json'])['release_tools']['linux-x64']['cmake']['version']
+
         def seal():
-            manifest = dict(format=1, version=version, platform='linux-x64',
+            manifest = dict(format=1, version=version, platform='linux-x64', bundled_tools={'cmake': pin},
                             files={p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                    for p in root.rglob('*') if p.is_file() and p.name != 'package-manifest.json'
                                    and '__pycache__' not in p.parts})
@@ -157,6 +172,13 @@ def package_verifier():
             path = root / 'tools/achievements' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'sdk')
+        seal()
+        expect_error(lambda: verify(root), 'tools/cmake/bin/cmake')
+        for name in ('tools/cmake/bin/cmake', 'licenses/CMake/LICENSE.rst',
+                     'licenses/CMake/cmcppdap/NOTICE', 'licenses/CMake/cmrapidhash/LICENSE',
+                     'tools/cmake/share/cmake-' + pin.rsplit('.', 1)[0] + '/Modules/CMake.cmake'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(b'tool')
         launcher = root / 'megadrive-native'
         launcher.write_bytes(b'no adapter')
         seal()
@@ -210,7 +232,8 @@ if __name__ == '__main__':
     versions()
     computed_version()
     ares_pin()
+    cmake_bootstrap()
     package_verifier()
     adaptation_is_stable()
     archive_times()
-    print('PASS: computed version, channels, exported ares pin, package verification, stable adaptation and archive times')
+    print('PASS: computed version, channels, exported ares pin, pinned CMake, package verification, stable adaptation and archive times')

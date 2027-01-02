@@ -22,7 +22,7 @@ FORBIDDEN_SUFFIXES = {'.gen', '.smd', '.bin', '.32x', '.cue', '.iso', '.chd', '.
 FORBIDDEN_PARTS = {'.local', 'content', '.git', 'aot', 'discovery', 'state', 'catalog', 'cold-empty',
                    'playable', 'pgo', 'validation', 'bios', 'roms', 'discs'}
 REQUIRED = ['VERSION', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'README.pt-BR.md', 'CMakeLists.txt',
-            'deps.lock.json', 'scripts/megadrive.py', 'scripts/update.py', 'scripts/bootstrap_llvm.py', 'scripts/windows_llvm.cmake',
+            'deps.lock.json', 'scripts/megadrive.py', 'scripts/update.py', 'scripts/bootstrap_cmake.py', 'scripts/bootstrap_llvm.py', 'scripts/windows_llvm.cmake',
             'scripts/prepare_windows.py', 'scripts/adapt.py', 'launcher/probe.py',
             'external/ares/LICENSE', 'external/ares-source.json']
 
@@ -117,6 +117,15 @@ def verify(root):
     for file in achievement_files(manifest['platform']):
         name = 'tools/achievements/' + file
         if name not in manifest['files'] or name in links or not (root / name).stat().st_size:
+            raise ValueError('required package file missing: ' + name)
+    version = json.loads((root / 'deps.lock.json').read_bytes())['release_tools'][manifest['platform']]['cmake']['version']
+    if manifest.get('bundled_tools', {}).get('cmake') != version:
+        raise ValueError('CMake version differs from the lock')
+    exe = 'cmake.exe' if manifest['platform'].startswith('windows-') else 'cmake'
+    for name in ('tools/cmake/bin/' + exe, 'licenses/CMake/LICENSE.rst',
+                 'licenses/CMake/cmcppdap/NOTICE', 'licenses/CMake/cmrapidhash/LICENSE',
+                 'tools/cmake/share/cmake-' + version.rsplit('.', 1)[0] + '/Modules/CMake.cmake'):
+        if name not in manifest['files'] or not (root / name).stat().st_size:
             raise ValueError('required package file missing: ' + name)
     for name in sorted(expected):
         relative = PurePosixPath(name)

@@ -45,14 +45,16 @@ Campanhas completas e controles físicos ainda precisam de validação. Windows 
 <details>
 <summary>Windows x64 · ferramentas e comandos</summary>
 
-Use o terminal de desenvolvedor x64 com Git, Python 3.10+, CMake 3.24+, Ninja, Windows SDK e bibliotecas do MSVC. O CMake baixa e verifica o LLVM 23.1.7 automaticamente. O launcher desktop é opcional.
+Use o terminal de desenvolvedor x64 com Git, Python 3.10+, Ninja, Windows SDK e bibliotecas do MSVC. O script de preparação verifica o CMake 4.5.2 e o CTest. O CMake baixa e verifica o LLVM 23.1.7 automaticamente. O launcher desktop é opcional.
 
 ```powershell
 git clone --recurse-submodules https://github.com/fabegalo/megadrive-native.git
 cd megadrive-native
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel 3
-ctest --test-dir build --output-on-failure
+$tools = python scripts/bootstrap_cmake.py
+if ($LASTEXITCODE) { throw "CMake bootstrap failed" }
+& "$tools/cmake" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+& "$tools/cmake" --build build --parallel 3
+& "$tools/ctest" --test-dir build --output-on-failure
 python scripts/megadrive.py import "game.md"
 python scripts/megadrive.py play "game.md"
 ```
